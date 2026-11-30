@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 13; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 14; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -831,6 +831,7 @@
     s.classList.remove('open'); s.setAttribute('aria-hidden', 'true');
     try { if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); } } catch (e) {}
     if (!fromBack) { popLayer(); }
+    if (id === 'sheet-plus') { plusClosed(); }
   }
   Array.prototype.forEach.call(document.querySelectorAll('.sheet [data-close]'), function (el) {
     el.addEventListener('click', function () { closeSheet(el.closest('.sheet').id); });
@@ -1011,6 +1012,9 @@
 
   // the kind wheel: swipe up or down; when it stops, the one in the middle locks in and Write takes its colour
   var wKind = 'gratitude', kwEl = $('w-kinds'), kwTick = false, kwSettle = null, kwFirst = true;
+  // "Write your own" is the Still Plus stop: the wheel landing on it opens Still Plus straight away,
+  // and closing that sends the wheel back to the kind you came from (plusReturn).
+  var plusReturn = null, kwBack = null, plusTimer = null;
   kwEl.innerHTML = '<div class="kw-row">' + WRITE_ORDER.map(function (k) {
     var mark = k === 'own' ? '<span class="kw-lock" aria-hidden="true">' + iconSvg('lock') + '</span>' : '<i></i>';
     return '<button type="button" class="kw-item' + (k === 'own' ? ' own' : '') + '" data-k="' + k + '" style="--c:' + KINDS[k].color + '" aria-pressed="false" tabindex="-1"' + (k === 'own' ? ' aria-label="Write your own. Comes with Still Plus."' : '') + '>' + mark + esc(KINDS[k].label) + '</button>';
@@ -1035,7 +1039,7 @@
     if (smooth && !reduceMotion && kwEl.scrollTo) { kwEl.scrollTo({ top: top, behavior: 'smooth' }); } else { kwEl.scrollTop = top; paintKindWheel(); lockKind(i, true); }
   }
   function lockKind(i, quiet) {
-    var k = WRITE_ORDER[i], K = KINDS[k], changed = k !== wKind;
+    var k = WRITE_ORDER[i], K = KINDS[k], changed = k !== wKind, from = wKind;
     for (var j = 0; j < kwItems.length; j++) {
       var on = j === i;
       kwItems[j].classList.toggle('on', on);
@@ -1045,7 +1049,13 @@
     wKind = k;
     var page = $('page-write');
     page.style.setProperty('--wk', K.color); page.style.setProperty('--wk-on', K.on);
-    if (changed && !quiet) { QI[k]++; }
+    if (changed && !quiet && k !== kwBack) { QI[k]++; }
+    kwBack = null;
+    if (k === 'own' && changed) { plusReturn = from; }
+    if (k === 'own' && changed && !quiet) {
+      clearTimeout(plusTimer);
+      plusTimer = setTimeout(function () { if (wKind === 'own' && current === 'write') { openPlus(); } }, reduceMotion ? 0 : 180);
+    }
     var label = k === 'gratitude' ? 'Save moment' : k === 'own' ? 'See Still Plus' : 'Save as ' + K.short;
     $('w-save').textContent = label; $('w-listen-save').textContent = label;
     $('w-text').placeholder = K.ask;
@@ -1072,7 +1082,8 @@
     var b = e.target.closest('.kw-item');
     if (!b) { return; }
     scrollKindTo(WRITE_ORDER.indexOf(b.getAttribute('data-k')), true);
-    if (b.getAttribute('data-k') === 'own') { openPlus(); }
+    // with reduced motion the wheel jumps without settling, so open Still Plus here
+    if (b.getAttribute('data-k') === 'own' && (reduceMotion || !kwEl.scrollTo)) { openPlus(); }
   });
   // Show one kind's question on Write (a check-in reminder opens on the question it asked)
   function showQuestion(k, qi) {
@@ -2179,6 +2190,7 @@
   var PLUS_KEY = 'still2-plus-interest';
   function onPlusList() { try { return !!localStorage.getItem(PLUS_KEY); } catch (e) { return false; } }
   function openPlus() {
+    if ($('sheet-plus').classList.contains('open')) { return; }
     var on = onPlusList();
     $('plus-go').textContent = on ? 'You’re on the list' : 'Join the waitlist';
     $('plus-go').classList.toggle('tonal', on);
@@ -2191,6 +2203,14 @@
     toast('You’re on the list for Still Plus.');
   });
   $('s-custom').addEventListener('click', openPlus);
+  // back to the kind you were on before the wheel reached "Write your own", keeping its question
+  function plusClosed() {
+    clearTimeout(plusTimer);
+    if (wKind !== 'own') { plusReturn = null; return; }
+    var k = plusReturn && plusReturn !== 'own' ? plusReturn : KIND_ORDER[KIND_ORDER.length - 1];
+    plusReturn = null; kwBack = k;
+    setTimeout(function () { scrollKindTo(WRITE_ORDER.indexOf(k), true); }, reduceMotion ? 0 : 260);
+  }
 
   var RENDER = { write: renderWrite, gratitude: renderGratitude, mind: renderMind, patterns: renderPatterns, meditate: paintMed, review: renderReview, settings: paintSettings };
   function renderCurrent() {
