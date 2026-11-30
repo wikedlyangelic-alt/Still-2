@@ -67,11 +67,42 @@ const PROMPTS: Record<string, string[]> = {
     "Who are you thankful for today, and why?",
   ],
 };
-function promptFor(tz: string) {
+
+// Check-in questions. Same kinds, same questions, same order as KINDS[kind].qs in app.js:
+// the notification sends the question's number and Write opens on it. Keep the two in step.
+const CHECKINS: Record<string, string[]> = {
+  others: ["Who did you think of today?", "Did you do something kind for someone?", "Who could use a message from you?", "How did you show up for someone?"],
+  resentful: ["Did anyone upset you so far today?", "What are you still holding onto?", "Who are you replaying an argument with?", "What felt unfair today?"],
+  selfish: ["Where did you put yourself first today?", "Did you take more than you gave?", "When did you only think of yourself?"],
+  afraid: ["What are you worried about right now?", "What’s weighing on you today?", "What are you avoiding?", "What feels uncertain right now?"],
+  dishonest: ["Were you fully honest today?", "Did you leave something out?", "Where did you pretend to be fine?", "Did you say yes when you meant no?"],
+  judging: ["Did you judge a person, place or idea?", "Who did you size up too quickly?", "What did you write off before trying?", "Where were you critical, not curious?"],
+};
+// Which kinds fit which part of the day: worries in the morning, the day's frictions later on.
+const CHECKIN_KINDS: Record<string, string[]> = {
+  morning: ["afraid", "others"],
+  day: ["resentful", "judging", "others", "afraid", "selfish"],
+  evening: ["resentful", "judging", "selfish", "dishonest", "others"],
+};
+// Share of reminders that ask a check-in question when check-ins are on.
+const CHECKIN_SHARE = 0.5;
+
+function partOfDay(tz: string) {
   let hour = 12;
   try { hour = Number(new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone: tz }).format(new Date())); } catch (_) { /* keep midday */ }
-  const set = hour >= 4 && hour < 11 ? PROMPTS.morning : hour >= 11 && hour < 17 ? PROMPTS.day : PROMPTS.evening;
-  return set[Math.floor(Math.random() * set.length)];
+  return hour >= 4 && hour < 11 ? "morning" : hour >= 11 && hour < 17 ? "day" : "evening";
+}
+const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+
+// One message per person per reminder (all their phones get the same one).
+function messageFor(tz: string, checkins: boolean) {
+  const part = partOfDay(tz);
+  if (checkins && Math.random() < CHECKIN_SHARE) {
+    const kind = pick(CHECKIN_KINDS[part]);
+    const q = Math.floor(Math.random() * CHECKINS[kind].length);
+    return { title: "Still · check-in", body: CHECKINS[kind][q], url: `./?from=reminder&k=${kind}&q=${q}`, tag: "still-reminder" };
+  }
+  return { title: "Still", body: pick(PROMPTS[part]), url: "./?from=reminder&k=gratitude", tag: "still-reminder" };
 }
 
 function request(sub: Pick<Sub, "endpoint" | "p256dh" | "auth">, payload: unknown, k: Keys) {
@@ -151,12 +182,12 @@ Deno.serve(async (req) => {
 
     if (mode === "due") {
       if (!fromJob) return json({ error: "Not allowed" }, 401, origin);
-      const due = await sql<{ user_id: string; tz: string; send: boolean }[]>`select * from still_private.claim_due_reminders()`;
+      const due = await sql<{ user_id: string; tz: string; send: boolean; checkins: boolean }[]>`select * from still_private.claim_due_reminders()`;
       const sendTo = due.filter((d) => d.send);
       if (!sendTo.length) return json({ due: due.length, sent: 0 }, 200, origin);
-      const tzOf = new Map(sendTo.map((d) => [d.user_id, d.tz]));
+      const msgOf = new Map(sendTo.map((d) => [d.user_id, messageFor(d.tz ?? "UTC", d.checkins !== false)]));
       const subs = await sql<Sub[]>`select endpoint, p256dh, auth, user_id::text as user_id from public.push_subscriptions where user_id in ${sql(sendTo.map((d) => d.user_id))}`;
-      const out = await sendAll(subs, (s) => ({ title: "Still", body: promptFor(tzOf.get(s.user_id) ?? "UTC"), url: "./?from=reminder", tag: "still-reminder" }), k);
+      const out = await sendAll(subs, (s) => msgOf.get(s.user_id), k);
       return json({ due: due.length, ...out }, 200, origin);
     }
 

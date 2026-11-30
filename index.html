@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=12">
+<link rel="stylesheet" href="app.css?v=13">
 <style>
 /* Loading screen: shown from the first paint, the eclipse only fades in if loading takes more than a moment. app.js removes it. */
 #boot { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: #0B0A13; transition: opacity 320ms ease; }
@@ -151,7 +151,7 @@
         <section class="s-group" aria-labelledby="s-yours">
           <h2 class="s-label" id="s-yours">Make it yours</h2>
           <div class="s-card">
-            <button type="button" class="s-row" id="s-custom"><span class="msr s-icon">palette</span><span class="s-text"><span class="s-title">Customize <span class="plus-tag">Plus</span></span><span class="s-sub">Colours, the eclipse, your own categories and questions. Coming soon.</span></span><span class="msr s-go">lock</span></button>
+            <button type="button" class="s-row" id="s-custom"><span class="msr s-icon">palette</span><span class="s-text"><span class="s-title">Customize <span class="plus-tag">Plus</span></span><span class="s-sub">Your own categories and questions, colours and the eclipse. Coming soon.</span></span><span class="msr s-go">lock</span></button>
           </div>
         </section>
         <button type="button" class="switch-row" id="a-demo" role="switch" aria-checked="false" aria-describedby="a-demo-sub" hidden>
@@ -328,10 +328,30 @@
         <div class="rem-times" id="r-times" role="list" aria-labelledby="r-times-label"></div>
         <button type="button" class="text-btn add-time" id="r-add"><span class="msr">add</span>Add a time</button>
       </div>
+      <button type="button" class="switch-row" id="r-checkins" role="switch" aria-checked="true" aria-describedby="r-checkins-sub" hidden>
+        <span class="switch-text"><span class="switch-label">Ask check-in questions</span><span class="switch-sub" id="r-checkins-sub">Some reminders ask things like “Did anyone upset you so far today?” Tap one to answer it on Write.</span></span>
+        <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
+      </button>
       <p class="muted small" id="r-note">If you wrote something in the 20 minutes before a reminder, Still skips that one.</p>
       <button type="button" class="pill-btn wide tonal" id="r-signin" hidden>Sign in first</button>
       <button type="button" class="text-btn" id="r-test" hidden>Send me a test</button>
       <p class="msg" id="r-msg" role="status"></p>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet-plus" aria-hidden="true">
+    <div class="scrim" data-close></div>
+    <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="plus-title">
+      <div class="sheet-head"><span class="plus-tag big">Still Plus</span><button type="button" class="icon-btn" data-close aria-label="Close"><span class="msr">close</span></button></div>
+      <h2 class="plus-title" id="plus-title">Make Still yours</h2>
+      <p class="plus-lead">Shape the practice around your own life.</p>
+      <ul class="plus-list">
+        <li><span class="msr">edit</span><span><b>Your own categories</b>Track what matters to you, like “Impatient” or “Comparing”, each with its own colour.</span></li>
+        <li><span class="msr">psychology</span><span><b>Your own questions</b>Choose what Write asks you, and what your check-ins ask through the day.</span></li>
+        <li><span class="msr">palette</span><span><b>Colours and the eclipse</b>Pick the look that feels like yours.</span></li>
+      </ul>
+      <button type="button" class="pill-btn wide" id="plus-go">Join the waitlist</button>
+      <button type="button" class="text-btn" data-close>Not now</button>
     </div>
   </div>
 
@@ -346,9 +366,9 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="icons.js?v=12"></script>
-<script src="eclipse.js?v=12"></script>
-<script src="vendor/supabase.js?v=12"></script>
-<script src="app.js?v=12"></script>
+<script src="icons.js?v=13"></script>
+<script src="eclipse.js?v=13"></script>
+<script src="vendor/supabase.js?v=13"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 12; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 13; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -462,17 +462,18 @@
     var OTHERS = ["Dropped off soup for my neighbour, who has been sick all week.", "Asked the new person on my team how they're settling in, and really listened.", "Sent my brother a message to say I'm proud of him.", "Let someone go ahead of me in line because they looked rushed.", "Called my grandma just to chat.", "Helped a friend move a couch on my day off.", "Left a good review for the small café down the street.", "Picked up groceries for my parents.", "Covered a coworker's shift so they could see their kid's game.", "Checked in on a friend who has been quiet lately.", "Donated the coats I don't wear anymore.", "Bought lunch for the person behind me.", "Listened to my partner vent without trying to fix anything.", "Gave a colleague the credit for an idea we worked on together.", "Held the elevator for someone carrying boxes.", "Shared what I've learned with a newer teammate.", "Texted my mom a photo from our walk.", "Thanked the bus driver on the way off."];
     var HARD = {
       afraid: ["Worried the presentation tomorrow won't land.", "Nervous about money after the car repair.", "Afraid I'm not growing fast enough at work.", "Anxious about a conversation I need to have with my landlord.", "Scared I'll let my team down this quarter."],
-      angry: ["Got cut off in traffic and stayed angry for twenty minutes.", "The meeting ran an hour over again, and I was short with everyone after.", "Snapped at my partner about the dishes.", "Lost my temper on a customer service call.", "Annoyed that my plans got cancelled at the last minute."],
+      judging: ["Decided the new hire wouldn't last before I'd even talked to them.", "Rolled my eyes at a neighbour's car without knowing their story.", "Wrote off a book after one chapter.", "Thought less of someone for how they dress."],
+      dishonest: ["Said I was fine when I wasn't.", "Told my manager the report was nearly done when I hadn't started.", "Said yes to plans I didn't want to go to.", "Left out the part where I forgot."],
       selfish: ["Took the last of the leftovers without asking.", "Scrolled my phone while a friend was talking to me.", "Didn't offer to help clean up after dinner.", "Made the whole evening about my day.", "Skipped a call with a friend because I didn't feel like it."],
       resentful: ["Still holding onto what was said at the family dinner.", "Resentful that I always end up planning everything.", "Bitter that someone else got the credit for my work.", "Still annoyed my friend never paid me back."]
     };
-    var HARD_ORDER = ['afraid', 'angry', 'selfish', 'afraid', 'resentful', 'angry', 'selfish', 'resentful'];
+    var HARD_ORDER = ['afraid', 'judging', 'selfish', 'dishonest', 'resentful', 'afraid', 'judging', 'selfish', 'resentful', 'dishonest'];
     // [gratitude, thinking of others, hard ones] per day, oldest first. Good wins most days, but not every day.
     var PLAN = [[3, 1, 2], [4, 0, 1], [2, 1, 3], [5, 2, 1], [4, 1, 2], [6, 1, 1], [3, 0, 2], [5, 2, 1], [9, 1, 1], [4, 1, 2], [5, 2, 0], [6, 1, 1], [4, 2, 1], [3, 1, 1]];
     var seed = 20261126;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
     var now = new Date(), db = { v: 1, moments: [], mind: [], reflections: [], reviews: [], importedV1: true, demo: true };
-    var gi = 0, oi = 0, hi = 0, hk = { afraid: 0, angry: 0, selfish: 0, resentful: 0 };
+    var gi = 0, oi = 0, hi = 0, hk = { afraid: 0, judging: 0, dishonest: 0, selfish: 0, resentful: 0 };
     function times(dayStart, n, isToday) {
       var out = [], i;
       if (isToday) {
@@ -574,7 +575,7 @@
   function loadRem() {
     if (!sb || !SYNC.user) { return Promise.resolve(null); }
     var id = SYNC.user.id;
-    return sb.from('reminder_settings').select('enabled,times,tz,next_at').maybeSingle().then(function (res) {
+    return sb.from('reminder_settings').select('enabled,times,tz,next_at,checkins').maybeSingle().then(function (res) {
       if (res.error) { throw res.error; }
       if (!SYNC.user || SYNC.user.id !== id) { return null; }
       REM.user = id; REM.row = res.data || null; keepRem(); paintRem();
@@ -584,9 +585,9 @@
   // Saves the whole setting each time (enabled, times, time zone); the database works out the next reminder.
   function saveRem(patch) {
     var id = SYNC.user.id, base = myRow() || { enabled: false, times: [] };
-    var row = { user_id: id, enabled: patch.enabled != null ? patch.enabled : !!base.enabled, times: patch.times || (base.times || []).map(hm), tz: myTz() };
+    var row = { user_id: id, enabled: patch.enabled != null ? patch.enabled : !!base.enabled, times: patch.times || (base.times || []).map(hm), tz: myTz(), checkins: patch.checkins != null ? patch.checkins : base.checkins !== false };
     var run = function () {
-      return sb.from('reminder_settings').upsert(row, { onConflict: 'user_id' }).select('enabled,times,tz,next_at').single().then(function (res) {
+      return sb.from('reminder_settings').upsert(row, { onConflict: 'user_id' }).select('enabled,times,tz,next_at,checkins').single().then(function (res) {
         if (res.error) { throw res.error; }
         if (SYNC.user && SYNC.user.id === id) { REM.user = id; REM.row = res.data; keepRem(); }
         return res.data;
@@ -611,6 +612,8 @@
     }).join('') : '<p class="rem-empty">No times yet. Add one below.</p>';
     REM.fresh = null;
   }
+  // Check-ins are on unless turned off
+  function checkinsOn() { var r = myRow(); return !r || r.checkins !== false; }
   function paintRem() {
     paintBell();
     var signed = !!(sb && SYNC.user), ok = pushOK(), p = perm(), row = myRow(), on = remOn();
@@ -633,6 +636,8 @@
     $('r-block').classList.toggle('off', !on);
     $('r-note').hidden = !signed;
     $('r-test').hidden = !on;
+    $('r-checkins').hidden = !signed;
+    $('r-checkins').setAttribute('aria-checked', checkinsOn() ? 'true' : 'false');
     $('r-add').hidden = times.length >= 12;
     if (signed) { paintTimes(times); } else { remPainted = ''; }
     $('r-msg').textContent = REM.msg || (signed && p === 'denied' ? BLOCKED_HELP : '');
@@ -709,6 +714,15 @@
       REM.msg = err && err.still === 'denied' ? BLOCKED_HELP : err && err.still ? 'Still needs your permission to send notifications. Tap the switch again and choose Allow.' : errText(err);
       paintRem();
     });
+  });
+  $('r-checkins').addEventListener('click', function () {
+    if (!SYNC.user) { return; }
+    var next = !checkinsOn(), prevRow = REM.row, prevUser = REM.user;
+    REM.user = SYNC.user.id;
+    REM.row = Object.assign({ enabled: false, times: [], tz: myTz(), next_at: null }, myRow() || prevRow || {}, { checkins: next });
+    REM.msg = ''; paintRem();
+    saveRem({ checkins: next }).then(function () { paintRem(); toast(next ? 'Check-in questions are on.' : 'Check-in questions are off.'); })
+      .catch(function (err) { REM.row = prevRow; REM.user = prevUser; REM.msg = errText(err); paintRem(); });
   });
   $('r-times').addEventListener('click', function (e) {
     if (!SYNC.user) { return; }
@@ -938,18 +952,39 @@
   function dirtyAll() { dirty = { write: 1, gratitude: 1, mind: 1, patterns: 1, review: 1, settings: 1 }; }
   dirtyAll();
 
-  // Gratitude and the five Master your Mind kinds, in the order the Write wheel shows them
+  // Gratitude, thinking of others and the five hard kinds, in the order the Write wheel shows them.
+  // qs: the questions Write rotates through for each kind. Check-in reminders ask the same questions by number:
+  // keep these lists in step with CHECKINS in supabase/functions/push/index.ts (same kinds, same order).
   var KINDS = {
-    gratitude: { label: 'Gratitude', short: 'gratitude', color: '#EEC56C', on: '#3F2D00', q: 'What are you grateful for?', ask: 'Write it down, or tap the mic and say it' },
-    others: { label: 'Thinking of others', short: 'thinking of others', color: '#7DDBA8', on: '#0B3A22', q: 'Who did you think of today?', ask: 'Who did you think of, and what did you do?' },
-    angry: { label: 'Angry', short: 'angry', color: '#FF8A7A', on: '#4A0F07', q: 'What made you angry?', ask: 'Where did it land, and on whom?' },
-    afraid: { label: 'Afraid', short: 'afraid', color: '#8AB6FF', on: '#0B2A5E', q: 'What are you afraid of?', ask: 'What were you protecting?' },
-    selfish: { label: 'Selfish', short: 'selfish', color: '#FFB15C', on: '#3E2200', q: 'Where were you selfish?', ask: 'Who carried it instead of you?' },
-    resentful: { label: 'Resentful', short: 'resentful', color: '#E89BEF', on: '#3D0B44', q: 'What are you resentful about?', ask: 'What went unsaid?' }
+    gratitude: { label: 'Gratitude', short: 'gratitude', color: '#EEC56C', on: '#3F2D00', ask: 'Write it down, or tap the mic and say it',
+      qs: ['What are you grateful for?', 'What made you smile today?', 'Who made today a little easier?', 'What went right today?', 'What’s a small thing you’d miss?'] },
+    others: { label: 'Thinking of others', short: 'thinking of others', color: '#7DDBA8', on: '#0B3A22', ask: 'Who did you think of, and what did you do?',
+      qs: ['Who did you think of today?', 'Did you do something kind for someone?', 'Who could use a message from you?', 'How did you show up for someone?'] },
+    resentful: { label: 'Resentment', short: 'resentment', color: '#E89BEF', on: '#3D0B44', ask: 'What happened, and what went unsaid?',
+      qs: ['Did anyone upset you so far today?', 'What are you still holding onto?', 'Who are you replaying an argument with?', 'What felt unfair today?'] },
+    selfish: { label: 'Selfishness', short: 'selfishness', color: '#FFB15C', on: '#3E2200', ask: 'Who carried it instead of you?',
+      qs: ['Where did you put yourself first today?', 'Did you take more than you gave?', 'When did you only think of yourself?'] },
+    afraid: { label: 'Afraid', short: 'fear', color: '#8AB6FF', on: '#0B2A5E', ask: 'What were you protecting?',
+      qs: ['What are you worried about right now?', 'What’s weighing on you today?', 'What are you avoiding?', 'What feels uncertain right now?'] },
+    dishonest: { label: 'Dishonest', short: 'dishonesty', color: '#5ED1D6', on: '#053B3E', ask: 'What did you say, or leave out?',
+      qs: ['Were you fully honest today?', 'Did you leave something out?', 'Where did you pretend to be fine?', 'Did you say yes when you meant no?'] },
+    judging: { label: 'Judging', short: 'judgment', color: '#FF8A7A', on: '#4A0F07', ask: 'Who or what, and what did you assume?',
+      qs: ['Did you judge a person, place or idea?', 'Who did you size up too quickly?', 'What did you write off before trying?', 'Where were you critical, not curious?'] },
+    // no longer offered; kept so any older entry still shows and counts
+    angry: { label: 'Angry', short: 'anger', color: '#C98B83', on: '#3A1512', ask: 'Where did it land, and on whom?', qs: ['What made you angry?'] },
+    // the locked last stop on the wheel: your own categories come with Still Plus
+    own: { label: 'Write your own', short: 'your own', color: '#C8BBFF', on: '#2E2170', ask: 'Your own categories and questions come with Still Plus', qs: ['Track what matters to you'] }
   };
-  var KIND_ORDER = ['others', 'angry', 'afraid', 'selfish', 'resentful'];
-  var HARD = ['afraid', 'angry', 'selfish', 'resentful'];
-  var WRITE_ORDER = ['gratitude'].concat(KIND_ORDER);
+  var KIND_ORDER = ['others', 'resentful', 'selfish', 'afraid', 'dishonest', 'judging'];
+  var MIND_KINDS = KIND_ORDER.concat(['angry']);
+  var HARD = ['resentful', 'selfish', 'afraid', 'dishonest', 'judging', 'angry'];
+  var COUNT_KINDS = ['gratitude'].concat(MIND_KINDS);
+  var WRITE_ORDER = ['gratitude'].concat(KIND_ORDER, ['own']);
+  // Which question each kind shows next. Each kind starts somewhere different every time the app opens,
+  // and landing on a kind again moves it on to its next question.
+  var QI = {};
+  Object.keys(KINDS).forEach(function (k) { QI[k] = Math.floor(Math.random() * KINDS[k].qs.length); });
+  function question(k) { var K = KINDS[k] || KINDS.gratitude; return K.qs[QI[k] % K.qs.length]; }
   function hexMix(a, b, k) {
     var pa = [1, 3, 5].map(function (i) { return parseInt(a.substr(i, 2), 16); }), pb = [1, 3, 5].map(function (i) { return parseInt(b.substr(i, 2), 16); });
     return '#' + pa.map(function (v, i) { return ('0' + Math.round(v + (pb[i] - v) * k).toString(16)).slice(-2); }).join('');
@@ -977,7 +1012,8 @@
   // the kind wheel: swipe up or down; when it stops, the one in the middle locks in and Write takes its colour
   var wKind = 'gratitude', kwEl = $('w-kinds'), kwTick = false, kwSettle = null, kwFirst = true;
   kwEl.innerHTML = '<div class="kw-row">' + WRITE_ORDER.map(function (k) {
-    return '<button type="button" class="kw-item" data-k="' + k + '" style="--c:' + KINDS[k].color + '" aria-pressed="false" tabindex="-1"><i></i>' + esc(KINDS[k].label) + '</button>';
+    var mark = k === 'own' ? '<span class="kw-lock" aria-hidden="true">' + iconSvg('lock') + '</span>' : '<i></i>';
+    return '<button type="button" class="kw-item' + (k === 'own' ? ' own' : '') + '" data-k="' + k + '" style="--c:' + KINDS[k].color + '" aria-pressed="false" tabindex="-1"' + (k === 'own' ? ' aria-label="Write your own. Comes with Still Plus."' : '') + '>' + mark + esc(KINDS[k].label) + '</button>';
   }).join('') + '</div>';
   var kwItems = kwEl.querySelectorAll('.kw-item');
   function kwCenter(el) { return el.offsetTop + el.offsetHeight / 2; }
@@ -1009,15 +1045,17 @@
     wKind = k;
     var page = $('page-write');
     page.style.setProperty('--wk', K.color); page.style.setProperty('--wk-on', K.on);
-    var label = k === 'gratitude' ? 'Save moment' : 'Save as ' + K.short;
+    if (changed && !quiet) { QI[k]++; }
+    var label = k === 'gratitude' ? 'Save moment' : k === 'own' ? 'See Still Plus' : 'Save as ' + K.short;
     $('w-save').textContent = label; $('w-listen-save').textContent = label;
     $('w-text').placeholder = K.ask;
     $('w-text-label').textContent = k === 'gratitude' ? 'Your moment' : 'What happened';
-    var ask = $('w-ask');
+    var ask = $('w-ask'), q = question(k);
+    var paintQ = function () { ask.textContent = q; ask.classList.toggle('long', q.length > 28); };
     if (changed && !quiet && !reduceMotion) {
       ask.classList.add('swap');
-      setTimeout(function () { ask.textContent = K.q; ask.classList.remove('swap'); }, 160);
-    } else { ask.textContent = K.q; }
+      setTimeout(function () { paintQ(); ask.classList.remove('swap'); }, 160);
+    } else { paintQ(); }
     $('bf0').setAttribute('stop-color', k === 'gratitude' ? '#FFF4D6' : hexMix(K.color, '#FFFFFF', 0.72));
     $('bf1').setAttribute('stop-color', k === 'gratitude' ? '#F2CF7E' : K.color);
     $('bf2').setAttribute('stop-color', k === 'gratitude' ? '#C9A0E8' : hexMix(K.color, '#9D90E6', 0.55));
@@ -1034,7 +1072,15 @@
     var b = e.target.closest('.kw-item');
     if (!b) { return; }
     scrollKindTo(WRITE_ORDER.indexOf(b.getAttribute('data-k')), true);
+    if (b.getAttribute('data-k') === 'own') { openPlus(); }
   });
+  // Show one kind's question on Write (a check-in reminder opens on the question it asked)
+  function showQuestion(k, qi) {
+    if (KIND_ORDER.indexOf(k) < 0 && k !== 'gratitude') { return; }
+    if (qi >= 0 && qi < KINDS[k].qs.length) { QI[k] = qi; }
+    wKind = k;
+    if (current === 'write') { scrollKindTo(WRITE_ORDER.indexOf(k), false); }
+  }
   kwEl.addEventListener('keydown', function (e) {
     var step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!step) { return; }
@@ -1076,6 +1122,7 @@
   });
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { saveDraft(); } });
   $('w-save').addEventListener('click', function () {
+    if (wKind === 'own') { openPlus(); return; }
     var ta = $('w-text'), text = String(ta.value || '').trim();
     if (!text) { toast(wKind === 'gratitude' ? 'Write something first, or tap the mic and say it.' : 'Write a few words about what happened.'); ta.focus({ preventScroll: true }); return; }
     saveWritten(text);
@@ -1091,7 +1138,7 @@
   function paintTranscript() {
     var main = joinText(), tail = interimText.trim();
     if (!main && tail) { tail = cap(tail); }
-    if (!main && !tail) { $('w-transcript').innerHTML = '<span class="ghost">' + esc(KINDS[wKind].q) + '</span>'; return; }
+    if (!main && !tail) { $('w-transcript').innerHTML = '<span class="ghost">' + esc(question(wKind)) + '</span>'; return; }
     $('w-transcript').innerHTML = esc(main) + (tail ? ' <span class="interim">' + esc(tail) + '</span>' : '');
     var t = $('w-transcript'); t.scrollTop = t.scrollHeight;
   }
@@ -1158,7 +1205,7 @@
     }
     try { $('w-mic').focus({ preventScroll: true }); } catch (e) {}
   }
-  $('w-mic').addEventListener('click', openListen);
+  $('w-mic').addEventListener('click', function () { if (wKind === 'own') { openPlus(); return; } openListen(); });
   $('w-blob').addEventListener('click', function () { if (listening) { stopListening(); } else { startRec(); } });
   $('w-listen-done').addEventListener('click', function () { closeListen(); });
   $('w-listen-save').addEventListener('click', function () {
@@ -1229,7 +1276,8 @@
   $('m-tl').classList.add('lav');
   function renderChips() {
     var html = '<button type="button" class="chip" style="--c:#C8BBFF" data-kind="all" aria-pressed="' + (mFilter === 'all') + '"><i></i>All</button>';
-    KIND_ORDER.forEach(function (k) {
+    var kinds = KIND_ORDER.concat(live(DB.mind).some(function (m) { return m.kind === 'angry'; }) ? ['angry'] : []);
+    kinds.forEach(function (k) {
       html += '<button type="button" class="chip" style="--c:' + KINDS[k].color + '" data-kind="' + k + '" aria-pressed="' + (mFilter === k) + '"><i></i>' + KINDS[k].label + '</button>';
     });
     $('m-chips').innerHTML = html;
@@ -1332,11 +1380,17 @@
   watchHolds($('g-tl'), $('g-scroll'));
   watchHolds($('m-tl'), $('m-scroll'));
   // the kind selector in the bubble: a small up-and-down wheel; tap it for the next kind
-  var mwEl = $('edit-kinds'), mwSettle = null, mwQuiet = false;
-  mwEl.innerHTML = '<div class="mw-row">' + KIND_ORDER.map(function (k) {
-    return '<button type="button" class="mw-item" data-k="' + k + '" style="--k:' + KINDS[k].color + '" tabindex="-1"><i></i>' + esc(KINDS[k].label) + '</button>';
-  }).join('') + '</div>';
-  var mwItems = mwEl.querySelectorAll('.mw-item');
+  // the kinds on the editor's small wheel: the current ones, plus Angry only while editing an older Angry entry
+  var mwEl = $('edit-kinds'), mwSettle = null, mwQuiet = false, mwList = [], mwItems = [];
+  function buildMw(list) {
+    if (list.join() === mwList.join()) { return; }
+    mwList = list;
+    mwEl.innerHTML = '<div class="mw-row">' + list.map(function (k) {
+      return '<button type="button" class="mw-item" data-k="' + k + '" style="--k:' + KINDS[k].color + '" tabindex="-1"><i></i>' + esc(KINDS[k].label) + '</button>';
+    }).join('') + '</div>';
+    mwItems = mwEl.querySelectorAll('.mw-item');
+  }
+  buildMw(KIND_ORDER);
   function mwScrollTo(i, smooth) {
     var top = mwItems[i].offsetTop + mwItems[i].offsetHeight / 2 - mwEl.clientHeight / 2;
     if (smooth && !reduceMotion && mwEl.scrollTo) { mwEl.scrollTo({ top: top, behavior: 'smooth' }); } else { mwQuiet = true; mwEl.scrollTop = top; setTimeout(function () { mwQuiet = false; }, 60); }
@@ -1354,19 +1408,19 @@
     mwSettle = setTimeout(function () {
       var mid = mwEl.scrollTop + mwEl.clientHeight / 2, best = 0, bd = 1e9;
       for (var i = 0; i < mwItems.length; i++) { var d = Math.abs(mwItems[i].offsetTop + mwItems[i].offsetHeight / 2 - mid); if (d < bd) { bd = d; best = i; } }
-      var k = KIND_ORDER[best];
+      var k = mwList[best];
       if (k !== editKind) { editKind = k; paintEditKinds(); try { if (navigator.vibrate) { navigator.vibrate(8); } } catch (e) {} }
     }, 110);
   }, { passive: true });
   mwEl.addEventListener('click', function () {
-    var i = (KIND_ORDER.indexOf(editKind) + 1) % KIND_ORDER.length;
+    var i = (Math.max(-1, mwList.indexOf(editKind)) + 1) % mwList.length;
     mwScrollTo(i, true);
   });
   mwEl.addEventListener('keydown', function (e) {
     var step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!step) { return; }
     e.preventDefault();
-    var i = Math.max(0, Math.min(KIND_ORDER.length - 1, KIND_ORDER.indexOf(editKind) + step));
+    var i = Math.max(0, Math.min(mwList.length - 1, mwList.indexOf(editKind) + step));
     mwScrollTo(i, true);
     try { mwItems[i].focus({ preventScroll: true }); } catch (err) {}
   });
@@ -1382,8 +1436,11 @@
     $('edit-when').innerHTML = isMind ? esc(whenText) : '<b>Gratitude</b> · ' + esc(whenText);
     $('edit-kinds').hidden = !isMind;
     $('edit-text').value = m.text;
+    if (isMind) { buildMw(KIND_ORDER.indexOf(editKind) < 0 && KINDS[editKind] ? KIND_ORDER.concat([editKind]) : KIND_ORDER); }
     paintEditKinds();
-    if (isMind) { setTimeout(function () { mwScrollTo(KIND_ORDER.indexOf(editKind), false); }, 0); }
+    if (isMind) {
+      setTimeout(function () { mwScrollTo(Math.max(0, mwList.indexOf(editKind)), false); }, 0);
+    }
     // float the bubble up from the entry you held, kept high enough to clear the keyboard
     var bub = $('edit-bubble'), ar = app.getBoundingClientRect(), top = 96, ox = 40;
     if (anchor) {
@@ -1709,11 +1766,12 @@
   // Patterns
   function renderPatterns() {
     var since = startOfDay(new Date()); since.setDate(since.getDate() - 6);
-    var c = { gratitude: 0, others: 0, angry: 0, afraid: 0, selfish: 0, resentful: 0 }, days = {};
+    var c = {}, days = {};
+    COUNT_KINDS.forEach(function (k) { c[k] = 0; });
     function bump(k, at, val) { var key = dayKey(new Date(at)); days[key] = days[key] || { good: 0, hard: 0 }; days[key][val]++; }
     live(DB.moments).forEach(function (m) { if (new Date(m.at) >= since) { c.gratitude++; bump('gratitude', m.at, 'good'); } });
     live(DB.mind).forEach(function (m) { if (new Date(m.at) >= since && c[m.kind] != null) { c[m.kind]++; bump(m.kind, m.at, m.kind === 'others' ? 'good' : 'hard'); } });
-    var rows = [['Gratitude', c.gratitude, '#EEC56C'], ['Thinking of others', c.others, '#7DDBA8']].concat(HARD.map(function (k) { return [KINDS[k].label, c[k], KINDS[k].color]; }));
+    var rows = [['Gratitude', c.gratitude, '#EEC56C'], ['Thinking of others', c.others, '#7DDBA8']].concat(HARD.filter(function (k) { return k !== 'angry' || c.angry; }).map(function (k) { return [KINDS[k].label, c[k], KINDS[k].color]; }));
     var max = Math.max.apply(null, rows.map(function (r) { return r[1]; }).concat([1]));
     var logged = Object.keys(days), won = logged.filter(function (k) { return days[k].good > days[k].hard; }).length;
     var html = '<section class="card"><h2>Days the future won</h2><p>' + (logged.length ? 'You chose the future more than you repeated the past on ' + won + ' of the ' + plural(logged.length, 'day') + ' you logged something this week.' : 'Log a few moments and this fills in.') + '</p></section>';
@@ -1733,6 +1791,8 @@
     gratitude: 'Why did this make you grateful?',
     others: 'How did it feel to do this for them?',
     angry: 'Next time, how would you like to respond?',
+    dishonest: 'What would honesty have sounded like?',
+    judging: 'What might you have missed by judging so quickly?',
     afraid: 'What is one small step you could take anyway?',
     selfish: 'What would the generous choice have been?',
     resentful: 'In the future, how would you handle this differently?'
@@ -1748,9 +1808,11 @@
   }
   // Choosing the future = gratitude + thinking of others. Repeating the past = angry, afraid, selfish, resentful.
   function dayCounts(day) {
-    var c = { gratitude: 0, others: 0, angry: 0, afraid: 0, selfish: 0, resentful: 0 };
-    dayEntries(day).forEach(function (e) { c[e.kind]++; });
-    c.future = c.gratitude + c.others; c.past = c.angry + c.afraid + c.selfish + c.resentful;
+    var c = {};
+    COUNT_KINDS.forEach(function (k) { c[k] = 0; });
+    dayEntries(day).forEach(function (e) { c[e.kind] = (c[e.kind] || 0) + 1; });
+    c.future = c.gratitude + c.others;
+    c.past = HARD.reduce(function (n, k) { return n + c[k]; }, 0);
     return c;
   }
   function reviewFor(key) {
@@ -1761,7 +1823,7 @@
   // Save the night's balance (one review per night; closing again refreshes it)
   function closeDay(day) {
     var key = dayKey(day), c = dayCounts(day), counts = {}, now = new Date().toISOString(), r = reviewFor(key);
-    WRITE_ORDER.forEach(function (k) { counts[k] = c[k]; });
+    COUNT_KINDS.forEach(function (k) { counts[k] = c[k]; });
     if (r) { r.future = c.future; r.past = c.past; r.counts = counts; touch(r); return r; }
     r = { id: uid(), day: key, future: c.future, past: c.past, counts: counts, at: now, updated_at: now, synced: false };
     DB.reviews.unshift(r);
@@ -2094,11 +2156,11 @@
       var d = JSON.parse(txt);
       if (!d || d.app !== 'Still' || !Array.isArray(d.moments)) { throw new Error('not still'); }
       var n = mergeIn(DB.moments, d.moments, function (m) { return okText(m.text) ? { text: m.text, source: m.source === 'voice' ? 'voice' : 'typed' } : null; });
-      n += mergeIn(DB.mind, d.mind, function (m) { return okText(m.text) && KIND_ORDER.indexOf(m.kind) >= 0 ? { kind: m.kind, text: m.text } : null; });
+      n += mergeIn(DB.mind, d.mind, function (m) { return okText(m.text) && MIND_KINDS.indexOf(m.kind) >= 0 ? { kind: m.kind, text: m.text } : null; });
       var okDay = function (v) { return /^\d{4}-\d\d-\d\d$/.test(String(v || '')); }, okN = function (v) { return Math.max(0, Math.min(100000, parseInt(v, 10) || 0)); };
       mergeIn(DB.reviews, d.reviews, function (m) {
         if (!okDay(m.day)) { return null; }
-        var c = {}; WRITE_ORDER.forEach(function (k) { c[k] = okN(m.counts && m.counts[k]); });
+        var c = {}; COUNT_KINDS.forEach(function (k) { c[k] = okN(m.counts && m.counts[k]); });
         return { day: m.day, future: okN(m.future), past: okN(m.past), counts: c };
       });
       n += mergeIn(DB.reflections, d.reflections, function (m) {
@@ -2111,7 +2173,24 @@
       toast(n ? 'Brought back ' + entryCount(n).replace('entry', 'item').replace('entries', 'items') + '.' : 'Everything in that file is already here.');
     }).catch(function () { toast('That file is not a Still copy.'); });
   });
-  $('s-custom').addEventListener('click', function () { toast('Customize comes with Still Plus. Coming soon.'); });
+  /* ---------- Still Plus (coming soon) ---------- */
+  // Customizing is the paid plan. Payments come with the native app; until then this sheet takes names for the waitlist
+  // (on this phone, and in plus_waitlist when signed in).
+  var PLUS_KEY = 'still2-plus-interest';
+  function onPlusList() { try { return !!localStorage.getItem(PLUS_KEY); } catch (e) { return false; } }
+  function openPlus() {
+    var on = onPlusList();
+    $('plus-go').textContent = on ? 'You’re on the list' : 'Join the waitlist';
+    $('plus-go').classList.toggle('tonal', on);
+    openSheet('sheet-plus');
+  }
+  $('plus-go').addEventListener('click', function () {
+    try { localStorage.setItem(PLUS_KEY, new Date().toISOString()); } catch (e) {}
+    if (sb && SYNC.user) { sb.from('plus_waitlist').upsert({ user_id: SYNC.user.id }, { onConflict: 'user_id', ignoreDuplicates: true }).then(function () {}, function () {}); }
+    closeSheet('sheet-plus');
+    toast('You’re on the list for Still Plus.');
+  });
+  $('s-custom').addEventListener('click', openPlus);
 
   var RENDER = { write: renderWrite, gratitude: renderGratitude, mind: renderMind, patterns: renderPatterns, meditate: paintMed, review: renderReview, settings: paintSettings };
   function renderCurrent() {
@@ -2272,20 +2351,31 @@
     var draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
     if (draft && typeof draft.text === 'string' && draft.text.trim()) {
       $('w-text').value = draft.text.slice(0, 4000);
-      if (WRITE_ORDER.indexOf(draft.kind) >= 0) { wKind = draft.kind; }
+      if (WRITE_ORDER.indexOf(draft.kind) >= 0 && draft.kind !== 'own') { wKind = draft.kind; }
     }
   } catch (e) {}
   show('write');
   requestAnimationFrame(frame);
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } }); }
   // Opened from a reminder: go to Write (unless something is open mid-edit).
-  function fromReminder() {
+  // A check-in reminder's link says which kind and question it asked (?k=judging&q=0); Write opens on it.
+  function reminderAsk(search) {
+    var m = /[?&]k=([a-z]+)/.exec(search || ''), n = /[?&]q=(\d+)/.exec(search || '');
+    return m ? { k: m[1], q: n ? +n[1] : -1 } : null;
+  }
+  function fromReminder(url) {
     if (document.querySelector('.sheet.open') || app.classList.contains('focus') || app.classList.contains('listening')) { return; }
     if (navOpen) { leaveNavTo('write'); } else { go('write'); }
+    var ask = reminderAsk(url ? (url.split('?')[1] ? '?' + url.split('?')[1] : '') : '');
+    if (ask) { showQuestion(ask.k, ask.q); }
   }
-  if (/[?&]from=reminder/.test(location.search)) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
+  if (/[?&]from=reminder/.test(location.search)) {
+    var askAtStart = reminderAsk(location.search);
+    if (askAtStart) { showQuestion(askAtStart.k, askAtStart.q); }
+    try { history.replaceState(null, '', location.pathname); } catch (e) {}
+  }
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'still-reminder') { fromReminder(); } });
+    navigator.serviceWorker.addEventListener('message', function (e) { if (e.data && e.data.type === 'still-reminder') { fromReminder(e.data.url); } });
   }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });

@@ -1,6 +1,6 @@
 // Still 2: keeps the app working offline. Your entries live in the phone's storage and in Supabase, not in this cache.
-const CACHE = 'still2-v12';
-const V = '?v=12';
+const CACHE = 'still2-v13';
+const V = '?v=13';
 // The page asks for every script and style with the version on the end, so a phone can never mix old and new files.
 const CORE = ['./', './index.html', './app.css' + V, './app.js' + V, './icons.js' + V, './eclipse.js' + V, './vendor/supabase.js' + V, './manifest.webmanifest', './icon-eclipse-192.png', './icon-eclipse-512.png', './apple-touch-icon-eclipse.png', './badge-96.png'];
 
@@ -62,7 +62,7 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
     for (const c of list) {
       if (c.url.startsWith(self.registration.scope) && 'focus' in c) {
-        c.postMessage({ type: 'still-reminder' });
+        c.postMessage({ type: 'still-reminder', url: target });
         return c.focus();
       }
     }
