@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 11; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 12; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -744,16 +744,21 @@
   paintBell();
 
   /* ---------- layers: the phone's back gesture ---------- */
-  // Every layer is one step in the browser's history, so back undoes it: sheets, the voice blob, a meditation, the open eclipse.
-  // Under them all sits one guard step (exitGuard). Back with nothing open uses it up and asks "Leave Still?": a second back
-  // then closes the app (Android only closes a web app on a real back, never from code), and Stay puts the guard back.
-  // Moving between screens adds no steps. So: back on the open eclipse returns to the screen you were on, back anywhere else asks.
+  // Every layer is one step in the browser's history, so back undoes it: sheets, the voice blob, a meditation, the eclipse.
+  // Write is home. The back map:
+  //   any other screen -> the open eclipse -> Write -> leaves the app (like any Android app's home screen)
+  //   unsaved words on Write -> "Leave Still?" first (writeGuard); a second back leaves, Stay keeps you in
+  // Tapping the eclipse still returns to the screen you were on; only back follows the map.
+  // Under a screen sit two steps, [eclipseStep, pageStep], both added by the tap that took you there, so back never needs a
+  // new step: Chrome skips history steps added without a tap, and a step added while going back lands too late anyway.
   var layers = [];
   var ignorePop = 0;
   function pushLayer(close) { layers.push(close); try { history.pushState({ still: layers.length }, ''); } catch (e) {} }
   function popLayer() { if (!layers.length) { return; } layers.pop(); ignorePop++; try { history.back(); } catch (e) { ignorePop--; } }
+  function popLayers(n) { if (n <= 0) { return; } layers.length -= n; ignorePop++; try { history.go(-n); } catch (e) { ignorePop--; } }
+  function hasWords() { return !!String($('w-text').value || '').trim(); }
   var exitOpen = false;
-  function exitGuard() {
+  function writeGuard() {
     exitOpen = true;
     $('sheet-exit').classList.add('open'); $('sheet-exit').setAttribute('aria-hidden', 'false');
     setTimeout(function () { try { $('x-stay').focus({ preventScroll: true }); } catch (e) {} }, 60);
@@ -762,11 +767,33 @@
     if (!exitOpen) { return; }
     exitOpen = false;
     $('sheet-exit').classList.remove('open'); $('sheet-exit').setAttribute('aria-hidden', 'true');
-    pushLayer(exitGuard);
+    if (hasWords() && !layers.length) { pushLayer(writeGuard); }
   }
-  // Chrome skips history steps added before you have touched the page, so the guard goes in on the first tap or key.
-  function armGuard() { if (!exitOpen && !layers.length) { pushLayer(exitGuard); } }
-  function firstTouch() { armGuard(); document.removeEventListener('click', firstTouch, true); document.removeEventListener('keydown', firstTouch, true); }
+  function pageStep() { openNav(true); }          // back on a screen: the eclipse opens (its own step is already underneath)
+  function eclipseStep() { shutNav(); show('write'); }  // back on that eclipse: home to Write
+  // The steps a screen should have under it
+  function canonical(target) {
+    var k = [];
+    if (hasWords()) { k.push(writeGuard); }
+    if (target !== 'write') { k.push(eclipseStep, pageStep); }
+    return k;
+  }
+  // Make the steps match a screen: swap them in place, trim extras, or (only inside a tap) add the missing ones.
+  // Only call it when no sheet, voice blob or meditation is open.
+  function settle(target) {
+    var k = canonical(target), n = layers.length, m = k.length, i;
+    for (i = 0; i < Math.min(n, m); i++) { layers[i] = k[i]; }
+    if (n > m) { popLayers(n - m); } else { for (i = n; i < m; i++) { pushLayer(k[i]); } }
+  }
+  // Typing on Write adds the "unsaved words" guard; saving or clearing takes it away
+  function syncWriteGuard() {
+    if (current !== 'write' || navOpen || exitOpen) { return; }
+    var words = hasWords();
+    if (words && !layers.length) { pushLayer(writeGuard); }
+    else if (!words && layers.length === 1 && layers[0] === writeGuard) { popLayer(); }
+  }
+  // A restored draft needs its guard, but Chrome only keeps steps added after a tap, so it waits for the first one
+  function firstTouch() { syncWriteGuard(); document.removeEventListener('click', firstTouch, true); document.removeEventListener('keydown', firstTouch, true); }
   document.addEventListener('click', firstTouch, true);
   document.addEventListener('keydown', firstTouch, true);
   $('x-stay').addEventListener('click', stayIn);
@@ -1026,13 +1053,28 @@
     if (k === 'gratitude') { m = addMoment(text, usedVoice ? 'voice' : 'typed'); table = 'moments'; }
     else { m = addMind(k, text); table = 'mind_entries'; }
     $('w-text').value = ''; usedVoice = false;
+    saveDraft(); syncWriteGuard();
     toast(k === 'gratitude' ? 'Saved to gratitude.' : 'Saved as ' + KINDS[k].short + '.', { label: 'Undo', run: function () {
       removeEntry(table, m.id);
       toast('Removed.');
-      if (!String($('w-text').value || '').trim()) { $('w-text').value = m.text; }
+      if (!String($('w-text').value || '').trim()) { $('w-text').value = m.text; saveDraft(); syncWriteGuard(); }
       renderCurrent();
     } });
   }
+  // Unsaved words on Write are kept as a draft, so leaving the app never loses them
+  var DRAFT_KEY = 'still2-draft', draftTimer = null;
+  function saveDraft() {
+    clearTimeout(draftTimer);
+    try {
+      var t = String($('w-text').value || '');
+      if (t.trim()) { localStorage.setItem(DRAFT_KEY, JSON.stringify({ text: t, kind: wKind })); } else { localStorage.removeItem(DRAFT_KEY); }
+    } catch (e) {}
+  }
+  $('w-text').addEventListener('input', function () {
+    clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 300);
+    syncWriteGuard();
+  });
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') { saveDraft(); } });
   $('w-save').addEventListener('click', function () {
     var ta = $('w-text'), text = String(ta.value || '').trim();
     if (!text) { toast(wKind === 'gratitude' ? 'Write something first, or tap the mic and say it.' : 'Write a few words about what happened.'); ta.focus({ preventScroll: true }); return; }
@@ -1109,7 +1151,11 @@
     if (rec && listening) { try { rec.stop(); } catch (e) {} }
     app.classList.remove('listening');
     $('w-listen').setAttribute('aria-hidden', 'true');
-    if (!fromBack) { popLayer(); }
+    saveDraft();
+    if (!fromBack) {
+      // with new words on Write, the blob's step becomes the "unsaved words" guard instead of going away
+      if (hasWords() && current === 'write' && layers[layers.length - 2] !== writeGuard) { layers[layers.length - 1] = writeGuard; } else { popLayer(); }
+    }
     try { $('w-mic').focus({ preventScroll: true }); } catch (e) {}
   }
   $('w-mic').addEventListener('click', openListen);
@@ -2088,6 +2134,7 @@
     if (id === current) { return; }
     if (navOpen) { leaveNavTo(id); return; }
     show(id);
+    settle(id);
   }
 
   /* ---------- the eclipse and its moons ---------- */
@@ -2135,7 +2182,8 @@
     $('nav-hint').textContent = 'Tap the eclipse to go back to ' + pageName(current);
     ecl.setAttribute('aria-label', navOpen ? 'Go back to ' + pageName(current) : 'Open the eclipse');
   }
-  function openNav() {
+  // fromBack: opened by back on a screen, so its step (eclipseStep) is already in place
+  function openNav(fromBack) {
     if (navOpen) { return; }
     stopListening(true);
     navOpen = true;
@@ -2145,10 +2193,11 @@
     $('nav-settings').tabIndex = 0; $('nav-close').tabIndex = 0;
     paintStreak();
     paintOrbLabels();
-    // Back on the eclipse returns to the screen you were on
-    pushLayer(function () { shutNav(); });
+    if (!fromBack) { pushLayer(navBack); }
     light();
   }
+  // Back on an eclipse you opened with a tap: home to Write, dropping the screen's steps underneath
+  function navBack() { shutNav(); show('write'); settle('write'); }
   function shutNav() {
     if (!navOpen) { return false; }
     navOpen = false;
@@ -2161,8 +2210,10 @@
   }
   // Tapping the eclipse again: back to the screen you were on
   function closeNav() {
-    if (!shutNav()) { return; }
-    popLayer();
+    if (!navOpen) { return; }
+    var top = layers[layers.length - 1];
+    shutNav();
+    if (top === navBack) { popLayer(); } else { settle(current); }
   }
   // Tapping a moon (or the gear): go to that screen; the eclipse's back step goes with it
   function leaveNavTo(id, fromEl) {
@@ -2174,7 +2225,8 @@
       setTimeout(function () { app.classList.remove('via-orb'); }, 950);
     }
     show(id);
-    if (shutNav()) { popLayer(); }
+    shutNav();
+    settle(id);
   }
   ecl.addEventListener('click', function () { if (navOpen) { closeNav(); } else { openNav(); } });
   orbsEl.addEventListener('click', function (e) {
@@ -2216,6 +2268,13 @@
   paintCloud();
   paintAccount();
   paintMed();
+  try {
+    var draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+    if (draft && typeof draft.text === 'string' && draft.text.trim()) {
+      $('w-text').value = draft.text.slice(0, 4000);
+      if (WRITE_ORDER.indexOf(draft.kind) >= 0) { wKind = draft.kind; }
+    }
+  } catch (e) {}
   show('write');
   requestAnimationFrame(frame);
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } }); }
