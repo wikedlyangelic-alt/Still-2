@@ -74,26 +74,19 @@
         <h1 class="title">Master your Mind</h1>
         <button type="button" class="icon-btn filled" id="m-add" aria-label="Add an entry"><span class="msr">add</span></button>
       </header>
-      <section class="balance" aria-label="Today's balance">
-        <p class="balance-line" id="m-line"></p>
-        <div class="balance-bar" aria-hidden="true">
-          <div class="balance-fill"><span class="b-good" id="m-good"></span><span class="b-hard" id="m-hard"></span></div>
-          <span class="balance-mid"></span>
-        </div>
-        <div class="balance-legend">
-          <span id="m-good-text"></span>
-          <span class="right" id="m-hard-text"></span>
-        </div>
-      </section>
       <div class="chips" id="m-chips" role="group" aria-label="Show"></div>
       <div class="scroller" id="m-scroll"><div class="tl" id="m-tl"></div></div>
     </section>
 
-    <section class="page" id="page-review" aria-label="Nightly review">
+    <section class="page" id="page-review" aria-label="Reflections">
       <header class="pagehead">
-        <h1 class="title" id="rv-title">Nightly review</h1>
+        <h1 class="title">Reflections</h1>
         <p class="muted small" id="rv-sub"></p>
       </header>
+      <div class="chips rv-tabs" id="rv-tabs" role="group" aria-label="Show">
+        <button type="button" class="chip" style="--c:#C8BBFF" data-tab="tonight" aria-pressed="true">Tonight</button>
+        <button type="button" class="chip" style="--c:#C8BBFF" data-tab="log" aria-pressed="false">Log</button>
+      </div>
       <div class="review" id="rv-body"></div>
     </section>
 
@@ -207,6 +200,12 @@
     <div id="orbs"></div>
     <p id="nav-hint"></p>
     <button type="button" class="icon-btn" id="nav-settings" aria-label="Settings" tabindex="-1"><span class="msr">settings</span></button>
+    <div class="streak" id="nav-streak">
+      <p class="st-top"><span class="st-num" id="st-num"></span><span class="st-label" id="st-label"></span></p>
+      <svg class="st-week" id="st-week" width="132" height="30" viewBox="0 0 132 30" role="img"></svg>
+      <p class="st-note" id="st-note"></p>
+    </div>
+    <button type="button" class="close-day" id="nav-close" tabindex="-1" hidden><span class="msr">bedtime</span>Close today in Reflections</button>
   </div>
 
   <span id="grow" aria-hidden="true"></span>
@@ -300,6 +299,15 @@
       <button type="button" class="pill-btn wide tonal" id="r-signin" hidden>Sign in first</button>
       <button type="button" class="text-btn" id="r-test" hidden>Send me a test</button>
       <p class="msg" id="r-msg" role="status"></p>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet-exit" aria-hidden="true">
+    <div class="scrim"></div>
+    <div class="sheet-body" role="alertdialog" aria-modal="true" aria-labelledby="x-title" aria-describedby="x-text">
+      <h2 class="c-title" id="x-title">Leave Still?</h2>
+      <p class="c-text" id="x-text">Swipe back once more to close the app, or stay a little longer.</p>
+      <button type="button" class="pill-btn wide" id="x-stay">Stay</button>
     </div>
   </div>
 

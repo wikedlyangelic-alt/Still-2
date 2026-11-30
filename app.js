@@ -65,13 +65,14 @@
   var DEMO_OWNER = 'ef3b1167-e0df-42d5-8044-618c1b9ff8b6';
   var DEMO = false, demoUnlocked = false;
   function loadReal() {
-    var db = { v: 1, moments: [], mind: [], reflections: [], importedV1: false };
+    var db = { v: 1, moments: [], mind: [], reflections: [], reviews: [], importedV1: false };
     try {
       var raw = JSON.parse(localStorage.getItem(KEY) || 'null');
       if (raw && Array.isArray(raw.moments)) { db = raw; }
     } catch (e) {}
     if (!Array.isArray(db.mind)) { db.mind = []; }
     if (!Array.isArray(db.reflections)) { db.reflections = []; }
+    if (!Array.isArray(db.reviews)) { db.reviews = []; }
     return db;
   }
   // Phone-only mode: the journal never leaves this phone. Nothing syncs while it is on (sign-in still works for reminders).
@@ -106,6 +107,7 @@
       DB = demoDb && Array.isArray(demoDb.moments) ? demoDb : makeDemo();
       if (!Array.isArray(DB.mind)) { DB.mind = []; }
       if (!Array.isArray(DB.reflections)) { DB.reflections = []; }
+      if (!Array.isArray(DB.reviews)) { DB.reviews = []; }
     }
   } catch (e) {}
   var askedPersist = false;
@@ -130,7 +132,7 @@
     return m;
   }
   // Entries are always looked up by id: a sync can swap the object for a fresh copy.
-  function listFor(table) { return table === 'moments' ? DB.moments : table === 'reflections' ? DB.reflections : DB.mind; }
+  function listFor(table) { return table === 'moments' ? DB.moments : table === 'reflections' ? DB.reflections : table === 'reviews' ? DB.reviews : DB.mind; }
   function findEntry(table, id) { var l = listFor(table); for (var i = 0; i < l.length; i++) { if (l[i].id === id) { return l[i]; } } return null; }
   function touch(m) { m.updated_at = new Date().toISOString(); m.synced = false; persist(); dirtyAll(); syncSoon(400); }
   // Removing marks the entry, so the removal backs up like any other change.
@@ -163,14 +165,21 @@
       toRow: function (m) { return { id: m.id, kind: m.kind, text: m.text, at: m.at, updated_at: m.updated_at || m.at, deleted_at: m.deleted_at || null }; },
       fromRow: function (r) { return { id: r.id, kind: r.kind, text: r.text, at: r.at, updated_at: r.updated_at, synced: true }; }
     },
+    // One per night: the day's balance, saved when you close the day in Reflections
+    reviews: {
+      list: function () { return DB.reviews; },
+      cols: 'id,day,future,past,counts,at,updated_at,deleted_at,server_updated_at',
+      toRow: function (m) { return { id: m.id, day: m.day, future: m.future || 0, past: m.past || 0, counts: m.counts || {}, at: m.at, updated_at: m.updated_at || m.at, deleted_at: m.deleted_at || null }; },
+      fromRow: function (r) { return { id: r.id, day: r.day, future: r.future, past: r.past, counts: r.counts || {}, at: r.at, updated_at: r.updated_at, synced: true }; }
+    },
     reflections: {
       list: function () { return DB.reflections; },
-      cols: 'id,entry_id,entry_kind,day,question,text,at,updated_at,deleted_at,server_updated_at',
-      toRow: function (m) { return { id: m.id, entry_id: m.entry_id, entry_kind: m.entry_kind, day: m.day, question: m.question, text: m.text, at: m.at, updated_at: m.updated_at || m.at, deleted_at: m.deleted_at || null }; },
-      fromRow: function (r) { return { id: r.id, entry_id: r.entry_id, entry_kind: r.entry_kind, day: r.day, question: r.question, text: r.text, at: r.at, updated_at: r.updated_at, synced: true }; }
+      cols: 'id,review_id,entry_id,entry_kind,entry_text,day,question,text,at,updated_at,deleted_at,server_updated_at',
+      toRow: function (m) { return { id: m.id, review_id: m.review_id || null, entry_id: m.entry_id, entry_kind: m.entry_kind, entry_text: m.entry_text, day: m.day, question: m.question, text: m.text, at: m.at, updated_at: m.updated_at || m.at, deleted_at: m.deleted_at || null }; },
+      fromRow: function (r) { return { id: r.id, review_id: r.review_id, entry_id: r.entry_id, entry_kind: r.entry_kind, entry_text: r.entry_text, day: r.day, question: r.question, text: r.text, at: r.at, updated_at: r.updated_at, synced: true }; }
     }
   };
-  var TABLE_NAMES = ['moments', 'mind_entries', 'reflections'];
+  var TABLE_NAMES = ['moments', 'mind_entries', 'reviews', 'reflections'];
   var CURSORS = 'still2-cursors';
   var AUTH_HASH = '';
   if (/(^|[#&])(access_token|error_description)=/.test(location.hash)) {
@@ -462,7 +471,7 @@
     var PLAN = [[3, 1, 2], [4, 0, 1], [2, 1, 3], [5, 2, 1], [4, 1, 2], [6, 1, 1], [3, 0, 2], [5, 2, 1], [9, 1, 1], [4, 1, 2], [5, 2, 0], [6, 1, 1], [4, 2, 1], [3, 1, 1]];
     var seed = 20261126;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
-    var now = new Date(), db = { v: 1, moments: [], mind: [], reflections: [], importedV1: true, demo: true };
+    var now = new Date(), db = { v: 1, moments: [], mind: [], reflections: [], reviews: [], importedV1: true, demo: true };
     var gi = 0, oi = 0, hi = 0, hk = { afraid: 0, angry: 0, selfish: 0, resentful: 0 };
     function times(dayStart, n, isToday) {
       var out = [], i;
@@ -736,23 +745,32 @@
 
   /* ---------- layers: the phone's back gesture ---------- */
   // Every layer is one step in the browser's history, so back undoes it: sheets, the voice blob, a meditation, the open eclipse.
-  // Write is home and has no step. Every other screen sits one step above it (pageBack), so:
-  //   back on a screen  -> opens the eclipse
-  //   back on the eclipse -> goes home to Write (or to the screen under it, if you opened the eclipse from there)
-  //   back on Write     -> leaves the app, like any Android home screen
+  // Under them all sits one guard step (exitGuard). Back with nothing open uses it up and asks "Leave Still?": a second back
+  // then closes the app (Android only closes a web app on a real back, never from code), and Stay puts the guard back.
+  // Moving between screens adds no steps. So: back on the open eclipse returns to the screen you were on, back anywhere else asks.
   var layers = [];
   var ignorePop = 0;
   function pushLayer(close) { layers.push(close); try { history.pushState({ still: layers.length }, ''); } catch (e) {} }
   function popLayer() { if (!layers.length) { return; } layers.pop(); ignorePop++; try { history.back(); } catch (e) { ignorePop--; } }
-  function pageBack() { openNav(); }
-  // After moving to a screen: keep one step for any screen but Write, none for Write. Only ever trims or swaps steps
-  // (never pushes after going back), because history.back() lands later than pushState and would undo the push.
-  function settleLayers(target) {
-    var keep = target === 'write' ? 0 : 1, drop = layers.length - keep;
-    if (keep && !layers.length) { pushLayer(pageBack); return; }
-    if (keep) { layers[0] = pageBack; }
-    if (drop > 0) { layers.length = keep; ignorePop++; try { history.go(-drop); } catch (e) { ignorePop--; } }
+  var exitOpen = false;
+  function exitGuard() {
+    exitOpen = true;
+    $('sheet-exit').classList.add('open'); $('sheet-exit').setAttribute('aria-hidden', 'false');
+    setTimeout(function () { try { $('x-stay').focus({ preventScroll: true }); } catch (e) {} }, 60);
   }
+  function stayIn() {
+    if (!exitOpen) { return; }
+    exitOpen = false;
+    $('sheet-exit').classList.remove('open'); $('sheet-exit').setAttribute('aria-hidden', 'true');
+    pushLayer(exitGuard);
+  }
+  // Chrome skips history steps added before you have touched the page, so the guard goes in on the first tap or key.
+  function armGuard() { if (!exitOpen && !layers.length) { pushLayer(exitGuard); } }
+  function firstTouch() { armGuard(); document.removeEventListener('click', firstTouch, true); document.removeEventListener('keydown', firstTouch, true); }
+  document.addEventListener('click', firstTouch, true);
+  document.addEventListener('keydown', firstTouch, true);
+  $('x-stay').addEventListener('click', stayIn);
+  $('sheet-exit').querySelector('.scrim').addEventListener('click', stayIn);
   window.addEventListener('popstate', function () {
     if (ignorePop) { ignorePop--; return; }
     var close = layers.pop();
@@ -1144,13 +1162,13 @@
       $('g-current').textContent = '';
       return;
     }
-    var html = '', refl = reflMap();
+    var html = '';
     groups.forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'moment');
       html += '<div class="tl-day" data-node data-label="' + esc(info.label) + '"><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = gOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
-        html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p>' + reflLine(refl[m.id], 'gratitude') + '</div></div>';
+        html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1163,12 +1181,6 @@
   var mFilter = 'all', mOpen = {};
   var mTL = new Timeline($('m-scroll'), $('m-tl'), null, function (key) { mOpen[key] = true; dirty.mind = 1; renderMind(); });
   $('m-tl').classList.add('lav');
-  function todayCounts() {
-    var k = dayKey(new Date()), c = { gratitude: 0, others: 0, angry: 0, afraid: 0, selfish: 0, resentful: 0 };
-    live(DB.moments).forEach(function (m) { if (dayKey(new Date(m.at)) === k) { c.gratitude++; } });
-    live(DB.mind).forEach(function (m) { if (dayKey(new Date(m.at)) === k && c[m.kind] != null) { c[m.kind]++; } });
-    return c;
-  }
   function renderChips() {
     var html = '<button type="button" class="chip" style="--c:#C8BBFF" data-kind="all" aria-pressed="' + (mFilter === 'all') + '"><i></i>All</button>';
     KIND_ORDER.forEach(function (k) {
@@ -1183,20 +1195,6 @@
     renderMind();
   });
   function renderMind() {
-    var c = todayCounts(), good = c.gratitude + c.others, hard = c.angry + c.afraid + c.selfish + c.resentful;
-    var line;
-    if (!good && !hard) { line = 'Nothing logged yet today.'; }
-    else if (good > hard) { line = 'Good is winning today, <span class="g">' + good + '</span> to <span class="h">' + hard + '</span>.'; }
-    else if (good === hard) { line = 'It is even today, <span class="g">' + good + '</span> to <span class="h">' + hard + '</span>.'; }
-    else { line = 'The hard stuff is ahead today, <span class="h">' + hard + '</span> to <span class="g">' + good + '</span>.'; }
-    $('m-line').innerHTML = line;
-    var fill = $('m-good').parentNode;
-    fill.classList.toggle('empty-bar', !good && !hard);
-    $('m-good').style.flexGrow = good || (!hard ? 1 : 0.0001);
-    $('m-hard').style.flexGrow = hard || (!good ? 1 : 0.0001);
-    $('m-good-text').innerHTML = '<b class="g">' + good + ' good</b><br>Gratitude ' + c.gratitude + ' · Others ' + c.others;
-    var hardParts = HARD.filter(function (k) { return c[k]; }).map(function (k) { return KINDS[k].label + ' ' + c[k]; });
-    $('m-hard-text').innerHTML = '<b class="h">' + hard + ' hard</b><br>' + (hardParts.length ? esc(hardParts.join(' · ')) : 'None yet');
     renderChips();
 
     var list = live(DB.mind).filter(function (m) { return mFilter === 'all' || m.kind === mFilter; });
@@ -1206,7 +1204,7 @@
       mTL.render('<div class="empty"><p>' + esc(msg) + '</p><button type="button" class="pill-btn" data-add="1">Add an entry</button></div>');
       return;
     }
-    var html = '', refl = reflMap();
+    var html = '';
     groups.forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'entry');
       info.sub = info.sub.replace('entrys', 'entries');
@@ -1214,7 +1212,7 @@
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         var k = KINDS[m.kind] || KINDS.others;
-        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p>' + reflLine(refl[m.id], m.kind) + '</div></div>';
+        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1672,7 +1670,7 @@
     var rows = [['Gratitude', c.gratitude, '#EEC56C'], ['Thinking of others', c.others, '#7DDBA8']].concat(HARD.map(function (k) { return [KINDS[k].label, c[k], KINDS[k].color]; }));
     var max = Math.max.apply(null, rows.map(function (r) { return r[1]; }).concat([1]));
     var logged = Object.keys(days), won = logged.filter(function (k) { return days[k].good > days[k].hard; }).length;
-    var html = '<section class="card"><h2>Good days</h2><p>' + (logged.length ? 'Good won on ' + won + ' of the ' + plural(logged.length, 'day') + ' you logged something this week.' : 'Log a few moments and this fills in.') + '</p></section>';
+    var html = '<section class="card"><h2>Days the future won</h2><p>' + (logged.length ? 'You chose the future more than you repeated the past on ' + won + ' of the ' + plural(logged.length, 'day') + ' you logged something this week.' : 'Log a few moments and this fills in.') + '</p></section>';
     html += '<section class="card"><h2>What you logged</h2>' + rows.map(function (r) {
       return '<div class="stat" style="--c:' + r[2] + '"><div class="stat-top"><span>' + esc(r[0]) + '</span><span>' + plural(r[1], 'time') + '</span></div><div class="stat-bar"><i style="width:' + Math.round(r[1] / max * 100) + '%"></i></div></div>';
     }).join('') + '</section>';
@@ -1680,24 +1678,49 @@
     $('p-body').innerHTML = html;
   }
 
-  /* ---------- Nightly review ---------- */
-  // Pick moments from the day, then answer one question about each. Each answer is a reflection, kept with its entry
-  // and backed up like entries are. Before 4 a.m. the review is still about the day before.
+  /* ---------- Reflections (the nightly review) ---------- */
+  // Tonight: the day's future-vs-past line, then pick moments and answer one question about each.
+  // Log: every closed night, newest first, with its balance and answers. Answers live only here, not under the entries.
+  // Closing a night saves a review (the day's counts); each reflection keeps a copy of the entry it was about.
+  // Before 4 a.m. "tonight" is still the day before.
   var RQ = {
-    gratitude: { q: 'Why did this make you grateful?', label: 'Why' },
-    others: { q: 'How did it feel to do this for them?', label: 'How it felt' },
-    angry: { q: 'Next time, how would you like to respond?', label: 'Next time' },
-    afraid: { q: 'What is one small step you could take anyway?', label: 'Next step' },
-    selfish: { q: 'What would the generous choice have been?', label: 'The generous choice' },
-    resentful: { q: 'In the future, how would you handle this differently?', label: 'Next time' }
+    gratitude: 'Why did this make you grateful?',
+    others: 'How did it feel to do this for them?',
+    angry: 'Next time, how would you like to respond?',
+    afraid: 'What is one small step you could take anyway?',
+    selfish: 'What would the generous choice have been?',
+    resentful: 'In the future, how would you handle this differently?'
   };
-  var RV = { step: 'pick', picked: {}, queue: [], i: 0, day: null, drafts: {}, saved: {} };
+  var RV = { tab: 'tonight', step: 'pick', picked: {}, queue: [], i: 0, day: null, drafts: {}, saved: {}, review: null };
   function reviewDay() { var d = new Date(); if (d.getHours() < 4) { d.setDate(d.getDate() - 1); } return startOfDay(d); }
+  function keyDate(k) { var p = String(k).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
   function dayEntries(day) {
     var k = dayKey(day), out = [];
     live(DB.moments).forEach(function (m) { if (dayKey(new Date(m.at)) === k) { out.push({ id: m.id, kind: 'gratitude', text: m.text, at: m.at }); } });
     live(DB.mind).forEach(function (m) { if (dayKey(new Date(m.at)) === k && KINDS[m.kind]) { out.push({ id: m.id, kind: m.kind, text: m.text, at: m.at }); } });
     return out.sort(function (a, b) { return ms(a.at) - ms(b.at); });
+  }
+  // Choosing the future = gratitude + thinking of others. Repeating the past = angry, afraid, selfish, resentful.
+  function dayCounts(day) {
+    var c = { gratitude: 0, others: 0, angry: 0, afraid: 0, selfish: 0, resentful: 0 };
+    dayEntries(day).forEach(function (e) { c[e.kind]++; });
+    c.future = c.gratitude + c.others; c.past = c.angry + c.afraid + c.selfish + c.resentful;
+    return c;
+  }
+  function reviewFor(key) {
+    var best = null;
+    DB.reviews.forEach(function (r) { if (r.day === key && !r.deleted_at && (!best || ms(r.updated_at) > ms(best.updated_at))) { best = r; } });
+    return best;
+  }
+  // Save the night's balance (one review per night; closing again refreshes it)
+  function closeDay(day) {
+    var key = dayKey(day), c = dayCounts(day), counts = {}, now = new Date().toISOString(), r = reviewFor(key);
+    WRITE_ORDER.forEach(function (k) { counts[k] = c[k]; });
+    if (r) { r.future = c.future; r.past = c.past; r.counts = counts; touch(r); return r; }
+    r = { id: uid(), day: key, future: c.future, past: c.past, counts: counts, at: now, updated_at: now, synced: false };
+    DB.reviews.unshift(r);
+    persist(); keepStorage(); dirtyAll(); syncSoon(400);
+    return r;
   }
   // the newest reflection for each entry
   function reflMap() {
@@ -1709,34 +1732,49 @@
     });
     return map;
   }
-  function reflLine(r, kind) { return r && RQ[kind] ? '<p class="tl-refl"><b>' + esc(RQ[kind].label) + '</b>' + esc(r.text) + '</p>' : ''; }
   function saveReflection(e, text) {
     var r = reflMap()[e.id], now = new Date().toISOString();
     if (r) {
-      if (r.text === text) { return; }
-      r.text = text; r.question = RQ[e.kind].q; touch(r);
+      if (r.text === text && r.entry_text === e.text) { return; }
+      r.text = text; r.entry_text = e.text; r.question = RQ[e.kind]; if (RV.review) { r.review_id = RV.review.id; }
+      touch(r);
       return;
     }
-    DB.reflections.unshift({ id: uid(), entry_id: e.id, entry_kind: e.kind, day: dayKey(RV.day), question: RQ[e.kind].q, text: text, at: now, updated_at: now, synced: false });
+    DB.reflections.unshift({ id: uid(), review_id: RV.review ? RV.review.id : null, entry_id: e.id, entry_kind: e.kind, entry_text: e.text, day: dayKey(RV.day), question: RQ[e.kind], text: text, at: now, updated_at: now, synced: false });
     persist(); keepStorage(); dirtyAll(); syncSoon(400);
   }
   function entryCount(n) { return n === 1 ? '1 entry' : n + ' entries'; }
+  // the simple line at the top: two numbers and a split bar
+  function balanceBlock(f, p, small) {
+    var empty = !f && !p;
+    return '<div class="bal' + (small ? ' sm' : '') + '" role="img" aria-label="Choosing the future ' + f + ', repeating the past ' + p + '">' +
+      '<div class="bal-nums" aria-hidden="true"><span class="bal-f"><b>' + f + '</b>Choosing the future</span><span class="bal-p"><b>' + p + '</b>Repeating the past</span></div>' +
+      '<div class="bal-bar' + (empty ? ' empty' : '') + '" aria-hidden="true"><i class="f" style="flex-grow:' + (empty ? 1 : f || 0.0001) + '"></i><i class="p" style="flex-grow:' + (empty ? 1 : p || 0.0001) + '"></i></div></div>';
+  }
+  function nightName(day) {
+    var diff = Math.round((startOfDay(new Date()) - startOfDay(day)) / 86400000);
+    return (diff === 0 ? 'Today' : diff === 1 ? 'Last night' : WEEKDAYS[day.getDay()]) + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
+  }
+  function closedAt(r) { var d = new Date(r.updated_at || r.at); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
+  function paintTabs() { Array.prototype.forEach.call($('rv-tabs').children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-tab') === RV.tab)); }); }
   function renderReview() {
     if (RV.step !== 'pick' && (!RV.day || dayKey(RV.day) !== dayKey(reviewDay()))) { RV.step = 'pick'; RV.picked = {}; RV.drafts = {}; }
     if (RV.step === 'pick') { RV.day = reviewDay(); }
+    paintTabs();
+    $('rv-tabs').hidden = RV.step === 'step';
+    if (RV.tab === 'log') { renderLog(); return; }
     var day = RV.day, isToday = dayKey(day) === dayKey(new Date()), dayName = isToday ? 'Today' : WEEKDAYS[day.getDay()];
-    var body = $('rv-body');
+    var body = $('rv-body'), rev = reviewFor(dayKey(day));
+    $('rv-sub').textContent = nightName(day) + (rev ? ' · closed at ' + closedAt(rev) : '');
     if (RV.step === 'pick') {
-      var list = dayEntries(day), refl = reflMap();
-      // forget picks for entries that are gone
+      var list = dayEntries(day), refl = reflMap(), c = dayCounts(day);
       Object.keys(RV.picked).forEach(function (id) { if (!list.some(function (e) { return e.id === id; })) { delete RV.picked[id]; } });
-      var done = list.filter(function (e) { return refl[e.id]; }).length;
-      $('rv-sub').textContent = dayName + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + ' · ' + entryCount(list.length) + (done ? ' · ' + done + ' reflected' : '');
+      var html = balanceBlock(c.future, c.past);
       if (!list.length) {
-        body.innerHTML = '<div class="empty"><p>Nothing written ' + (isToday ? 'today' : 'that day') + ' yet. As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
+        body.innerHTML = html + '<div class="empty rv-empty"><p>Nothing written ' + (isToday ? 'today' : 'that day') + ' yet. As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
         return;
       }
-      var html = '<p class="rv-lead">Tap the moments you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
+      html += '<p class="rv-lead">Tap the moments you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
       list.forEach(function (e) {
         var K = KINDS[e.kind], on = !!RV.picked[e.id];
         html += '<button type="button" class="rv-item" data-id="' + esc(e.id) + '" aria-pressed="' + on + '" style="--c:' + K.color + '"><span class="rv-tick" aria-hidden="true">' + iconSvg('check') + '</span><span class="rv-main"><span class="rv-meta"><b>' + esc(K.label) + '</b> · ' + esc(timeLabel(new Date(e.at))) + (refl[e.id] ? '<span class="rv-badge">Reflected</span>' : '') + '</span><span class="rv-text">' + esc(e.text) + '</span></span></button>';
@@ -1755,17 +1793,42 @@
       body.innerHTML = '<div class="rv-step" style="--c:' + K2.color + ';--c-on:' + K2.on + '">' +
         '<div class="rv-progress">' + (RV.i ? '<button type="button" class="icon-btn" id="rv-prev" aria-label="Previous moment"><span class="msr">' + iconSvg('arrow_back') + '</span></button>' : '<span class="rv-gap"></span>') + '<span class="rv-dots" aria-hidden="true">' + dots + '</span></div>' +
         '<div class="rv-entry"><span class="rv-meta"><b>' + esc(K2.label) + '</b> · ' + esc(timeLabel(new Date(e.at))) + '</span><p>' + esc(e.text) + '</p></div>' +
-        '<h2 class="rv-q" id="rv-q">' + esc(RQ[e.kind].q) + '</h2>' +
+        '<h2 class="rv-q" id="rv-q">' + esc(RQ[e.kind]) + '</h2>' +
         '<label class="rv-field"><span class="sr-only">Your answer</span><textarea id="rv-text" rows="3" maxlength="4000" aria-labelledby="rv-q" placeholder="A sentence or two is plenty">' + esc(draft) + '</textarea></label>' +
         '<div class="rv-actions"><button type="button" class="text-btn" id="rv-skip">Skip</button><button type="button" class="pill-btn rv-next" id="rv-next">' + (RV.i === RV.queue.length - 1 ? 'Finish' : 'Next') + '</button></div></div>';
       fitReviewText();
       return;
     }
-    // done
-    var saved = Object.keys(RV.saved).length;
-    $('rv-sub').textContent = dayName + ' · closed';
-    body.innerHTML = '<div class="rv-closed"><span class="rv-moon" aria-hidden="true">' + iconSvg('bedtime') + '</span><h2>Day closed.</h2><p>' + (saved ? 'You sat with ' + (saved === 1 ? 'one moment' : saved + ' moments') + ' from ' + (isToday ? 'today' : 'the day') + '. Each answer is saved under its entry in Gratitude and Master your Mind.' : 'Nothing saved this time, and that is fine. Come back whenever you like.') + '</p><p class="rv-night">Sleep well.</p></div>' +
-      '<div class="rv-foot"><button type="button" class="pill-btn wide" id="rv-finish">Done</button></div>';
+    // done: the night is closed
+    var saved = Object.keys(RV.saved).length, cc = dayCounts(day);
+    body.innerHTML = '<div class="rv-closed"><span class="rv-moon" aria-hidden="true">' + iconSvg('bedtime') + '</span><h2>Day closed.</h2>' + balanceBlock(cc.future, cc.past) +
+      '<p>' + (saved ? 'You sat with ' + (saved === 1 ? 'one moment' : saved + ' moments') + '. Your answers and this balance are saved in your log.' : 'No answers this time, and that is fine. The balance is saved in your log.') + '</p><p class="rv-night">Sleep well.</p></div>' +
+      '<div class="rv-foot two"><button type="button" class="pill-btn tonal" id="rv-tolog">See the log</button><button type="button" class="pill-btn" id="rv-finish">Done</button></div>';
+  }
+  function renderLog() {
+    var body = $('rv-body'), nights = {}, keys;
+    DB.reviews.forEach(function (r) { if (r.deleted_at) { return; } var n = nights[r.day] = nights[r.day] || { items: [] }; if (!n.review || ms(r.updated_at) > ms(n.review.updated_at)) { n.review = r; } });
+    DB.reflections.forEach(function (r) { if (r.deleted_at) { return; } (nights[r.day] = nights[r.day] || { items: [] }).items.push(r); });
+    keys = Object.keys(nights).sort().reverse();
+    $('rv-sub').textContent = keys.length ? (keys.length === 1 ? '1 night' : keys.length + ' nights') + ' reflected' : 'Your nights, one at a time';
+    if (!keys.length) {
+      body.innerHTML = '<div class="empty rv-empty"><p>Each night you close in Reflections is kept here, with what you chose and what you wrote.</p></div>';
+      return;
+    }
+    var html = '<div class="rv-log">';
+    keys.forEach(function (k) {
+      var n = nights[k], day = keyDate(k);
+      n.items.sort(function (a, b) { return ms(a.at) - ms(b.at); });
+      html += '<section class="rv-card" aria-label="' + esc(nightName(day)) + '"><div class="rv-card-head"><h2>' + esc(nightName(day)) + '</h2>' + (n.review ? '<span>Closed at ' + esc(closedAt(n.review)) + '</span>' : '') + '</div>' +
+        (n.review ? balanceBlock(n.review.future || 0, n.review.past || 0, true) : '');
+      n.items.forEach(function (r) {
+        var K = KINDS[r.entry_kind] || KINDS.gratitude;
+        html += '<div class="rv-log-item" style="--c:' + K.color + '"><span class="rv-meta"><b>' + esc(K.label) + '</b></span><p class="rv-was">' + esc(r.entry_text) + '</p><p class="rv-ask">' + esc(r.question) + '</p><p class="rv-ans">' + esc(r.text) + '</p></div>';
+      });
+      if (!n.items.length) { html += '<p class="rv-none">Closed without answers.</p>'; }
+      html += '</section>';
+    });
+    body.innerHTML = html + '</div>';
   }
   function fitReviewText() { var t = $('rv-text'); if (!t) { return; } t.style.height = 'auto'; t.style.height = Math.min(220, Math.max(84, t.scrollHeight)) + 'px'; }
   function keepDraft() { var t = $('rv-text'), e = RV.queue[RV.i]; if (t && e && RV.step === 'step') { RV.drafts[e.id] = t.value; } }
@@ -1775,7 +1838,7 @@
     if (save && text) { saveReflection(e, text); RV.saved[e.id] = true; }
     delete RV.drafts[e.id];
     RV.i++;
-    if (RV.i >= RV.queue.length) { RV.step = 'done'; }
+    if (RV.i >= RV.queue.length) { RV.step = 'done'; RV.review = closeDay(RV.day); }
     renderReview();
     $('rv-body').scrollTop = 0;
     var nt = $('rv-text'); if (nt && !reduceMotion) { setTimeout(function () { try { nt.focus({ preventScroll: true }); } catch (err) {} }, 60); }
@@ -1785,6 +1848,14 @@
     keepDraft();
     if (RV.step === 'done') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; }
   }
+  $('rv-tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tab]');
+    if (!b || RV.step === 'step') { return; }
+    if (RV.step === 'done') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; }
+    RV.tab = b.getAttribute('data-tab');
+    renderReview();
+    $('rv-body').scrollTop = 0;
+  });
   $('rv-body').addEventListener('click', function (e) {
     var it = e.target.closest('.rv-item');
     if (it) {
@@ -1800,14 +1871,72 @@
       RV.queue = dayEntries(RV.day).filter(function (x) { return RV.picked[x.id]; });
       if (!RV.queue.length) { return; }
       RV.i = 0; RV.step = 'step'; RV.saved = {};
+      RV.review = closeDay(RV.day);
       renderReview();
       var t = $('rv-text'); if (t) { setTimeout(function () { try { t.focus({ preventScroll: true }); } catch (err) {} }, 80); }
     } else if (id2 === 'rv-next') { reviewNext(true); }
     else if (id2 === 'rv-skip') { reviewNext(false); }
     else if (id2 === 'rv-prev') { keepDraft(); RV.i = Math.max(0, RV.i - 1); renderReview(); }
-    else if (id2 === 'rv-finish') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; RV.drafts = {}; renderReview(); }
+    else if (id2 === 'rv-finish' || id2 === 'rv-tolog') {
+      RV.step = 'pick'; RV.picked = {}; RV.saved = {}; RV.drafts = {};
+      RV.tab = id2 === 'rv-tolog' ? 'log' : 'tonight';
+      renderReview(); $('rv-body').scrollTop = 0;
+    }
   });
   $('rv-body').addEventListener('input', function (e) { if (e.target.id === 'rv-text') { fitReviewText(); keepDraft(); } });
+
+  /* ---------- Streak, on the open eclipse ---------- */
+  // Days in a row with at least one gratitude. One rest day in any seven keeps it alive (it doesn't add to the count);
+  // a second missed day inside those seven ends it. Today counts once it has a gratitude; until then it stands on yesterday.
+  function streakInfo() {
+    var has = {};
+    live(DB.moments).forEach(function (m) { has[dayKey(new Date(m.at))] = 1; });
+    var today = startOfDay(new Date()), todayLit = !!has[dayKey(today)], count = 0, rests = [], lastRest = -99, oldestLit = -1;
+    for (var i = todayLit ? 0 : 1; i < 4000; i++) {
+      var k = dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - i));
+      if (has[k]) { count++; oldestLit = i; continue; }
+      if (i - lastRest >= 7) { rests.push(i); lastRest = i; continue; }
+      break;
+    }
+    // a rest day only counts between two lit days
+    var restDays = {};
+    if (count) { rests.forEach(function (i) { if (i < oldestLit) { restDays[i] = true; } }); }
+    return { count: count, todayLit: todayLit, has: has, restDays: restDays, today: today };
+  }
+  var WEEK_PTS = [[6, 18], [25, 10], [44, 20], [63, 9], [82, 19], [101, 11], [124, 15]];
+  function paintStreak() {
+    var s = streakInfo(), svg = '', states = [], restUsed = -1;
+    for (var j = 0; j < 7; j++) {
+      var i = 6 - j, k = dayKey(new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - i));
+      states.push(i === 0 ? (s.todayLit ? 'today' : 'todo') : s.has[k] ? 'lit' : s.restDays[i] ? 'rest' : 'miss');
+      if (i > 0 && s.restDays[i]) { restUsed = i; }
+    }
+    svg += '<path d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
+    var closed = !!reviewFor(dayKey(s.today));
+    states.forEach(function (st, j) {
+      var x = WEEK_PTS[j][0], y = WEEK_PTS[j][1];
+      if (st === 'lit') { svg += '<circle cx="' + x + '" cy="' + y + '" r="2.6" fill="#EEC56C"/>'; }
+      else if (st === 'rest') { svg += '<circle cx="' + x + '" cy="' + y + '" r="3" fill="none" stroke="#C9C4D8" stroke-width="1.2"/>'; }
+      else if (st === 'miss') { svg += '<circle cx="' + x + '" cy="' + y + '" r="2" fill="#3A3552"/>'; }
+      else if (st === 'today') { svg += '<circle cx="' + x + '" cy="' + y + '" r="8" fill="#F6D58A" opacity=".25"/><circle cx="' + x + '" cy="' + y + '" r="4" fill="#FFF1CC"/>' + (closed ? '<circle cx="' + x + '" cy="' + y + '" r="6.6" fill="none" stroke="#F6D58A" stroke-width="1"/>' : ''); }
+      else { svg += '<circle class="st-todo" cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#EEC56C" stroke-width="1.2" stroke-dasharray="2 2"/>'; }
+    });
+    $('st-week').innerHTML = svg;
+    var lit = states.filter(function (x) { return x === 'lit' || x === 'today'; }).length;
+    $('st-week').setAttribute('aria-label', 'This week: ' + lit + ' of 7 days lit' + (restUsed > 0 ? ', one rest day' : '') + (s.todayLit ? ', today is lit' : ', today is not lit yet'));
+    $('st-num').textContent = s.count ? String(s.count) : '';
+    $('st-label').textContent = s.count ? (s.count === 1 ? 'day in a row' : 'days in a row') : 'Start a streak';
+    var restDay = restUsed > 0 ? WEEKDAYS[new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - restUsed).getDay()] : '';
+    $('st-note').textContent = !s.todayLit ? (s.count ? 'Write one gratitude today to keep it going.' : 'One gratitude today lights the first star.') : restDay ? 'Rest day used on ' + restDay : '1 rest day in hand';
+    // In the evening, a nudge to close the day (once there is something to reflect on)
+    var h = new Date().getHours(), rd = reviewDay();
+    $('nav-close').hidden = !((h >= 18 || h < 4) && !reviewFor(dayKey(rd)) && dayEntries(rd).length);
+  }
+  $('nav-close').addEventListener('click', function () {
+    if (!navOpen) { return; }
+    if (RV.step !== 'step') { RV.tab = 'tonight'; }
+    leaveNavTo('review', $('nav-close'));
+  });
 
   /* ---------- Settings ---------- */
   var EXPORT_KEY = 'still2-last-export';
@@ -1828,7 +1957,7 @@
     openSheet('sheet-confirm');
   }
   $('c-ok').addEventListener('click', function () { var run = confirmRun; confirmRun = null; closeSheet('sheet-confirm'); if (run) { run(); } });
-  function allRows() { return DB.moments.concat(DB.mind, DB.reflections); }
+  function allRows() { return DB.moments.concat(DB.mind, DB.reflections, DB.reviews); }
   // Everything here counts as not backed up, and the next sync starts from the beginning.
   function resendAll() {
     allRows().forEach(function (m) { m.synced = false; });
@@ -1856,7 +1985,7 @@
     var userId = SYNC.user.id, chain = Promise.resolve();
     $('s-wipe').disabled = true;
     toast('Deleting your journal from the cloud…');
-    ['reflections', 'mind_entries', 'moments'].forEach(function (t) {
+    ['reflections', 'reviews', 'mind_entries', 'moments'].forEach(function (t) {
       chain = chain.then(function () { return sb.from(t).delete().eq('user_id', userId).then(function (res) { if (res.error) { throw res.error; } }); });
     });
     chain.then(function () {
@@ -1879,7 +2008,7 @@
   $('s-export').addEventListener('click', function () {
     if (DEMO) { toast('Turn off demo mode first, so the copy has your own entries.'); return; }
     var name = 'still-journal-' + dayKey(new Date()) + '.json';
-    var data = { app: 'Still', format: 1, exported_at: new Date().toISOString(), moments: cleanList(DB.moments), mind: cleanList(DB.mind), reflections: cleanList(DB.reflections) };
+    var data = { app: 'Still', format: 1, exported_at: new Date().toISOString(), moments: cleanList(DB.moments), mind: cleanList(DB.mind), reviews: cleanList(DB.reviews), reflections: cleanList(DB.reflections) };
     try {
       var blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
       a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -1920,9 +2049,15 @@
       if (!d || d.app !== 'Still' || !Array.isArray(d.moments)) { throw new Error('not still'); }
       var n = mergeIn(DB.moments, d.moments, function (m) { return okText(m.text) ? { text: m.text, source: m.source === 'voice' ? 'voice' : 'typed' } : null; });
       n += mergeIn(DB.mind, d.mind, function (m) { return okText(m.text) && KIND_ORDER.indexOf(m.kind) >= 0 ? { kind: m.kind, text: m.text } : null; });
+      var okDay = function (v) { return /^\d{4}-\d\d-\d\d$/.test(String(v || '')); }, okN = function (v) { return Math.max(0, Math.min(100000, parseInt(v, 10) || 0)); };
+      mergeIn(DB.reviews, d.reviews, function (m) {
+        if (!okDay(m.day)) { return null; }
+        var c = {}; WRITE_ORDER.forEach(function (k) { c[k] = okN(m.counts && m.counts[k]); });
+        return { day: m.day, future: okN(m.future), past: okN(m.past), counts: c };
+      });
       n += mergeIn(DB.reflections, d.reflections, function (m) {
-        return okText(m.text) && UUIDISH.test(String(m.entry_id || '')) && KINDS[m.entry_kind] && typeof m.question === 'string' && m.question && /^\d{4}-\d\d-\d\d$/.test(String(m.day || ''))
-          ? { entry_id: m.entry_id, entry_kind: m.entry_kind, day: m.day, question: m.question.slice(0, 300), text: m.text } : null;
+        return okText(m.text) && okText(m.entry_text) && UUIDISH.test(String(m.entry_id || '')) && KINDS[m.entry_kind] && typeof m.question === 'string' && m.question && okDay(m.day)
+          ? { review_id: UUIDISH.test(String(m.review_id || '')) ? m.review_id : null, entry_id: m.entry_id, entry_kind: m.entry_kind, entry_text: m.entry_text, day: m.day, question: m.question.slice(0, 300), text: m.text } : null;
       });
       DB.moments.sort(function (a, b) { return ms(b.at) - ms(a.at); });
       DB.mind.sort(function (a, b) { return ms(b.at) - ms(a.at); });
@@ -1948,11 +2083,10 @@
     runClock();
     if (id === 'write') { placeKindWheel(); }
   }
-  // Moving between screens without the eclipse (buttons inside a screen): keeps the back steps right.
+  // Moving between screens from a button inside a screen
   function go(id) {
     if (id === current) { return; }
     if (navOpen) { leaveNavTo(id); return; }
-    settleLayers(id);
     show(id);
   }
 
@@ -1961,7 +2095,7 @@
     { id: 'write', name: 'Write', icon: 'edit' },
     { id: 'gratitude', name: 'Gratitude', icon: 'auto_awesome' },
     { id: 'mind', name: 'Master your Mind', icon: 'psychology' },
-    { id: 'review', name: 'Nightly review', icon: 'bedtime' },
+    { id: 'review', name: 'Reflections', icon: 'bedtime' },
     { id: 'meditate', name: 'Meditate', icon: 'self_improvement' },
     { id: 'affirm', name: 'Affirmations', icon: 'favorite' },
     { id: 'patterns', name: 'Patterns', icon: 'insights' }
@@ -2008,13 +2142,11 @@
     app.classList.add('nav-open');
     $('nav').setAttribute('aria-hidden', 'false');
     Array.prototype.forEach.call(moonEls, function (m) { m.tabIndex = 0; });
-    $('nav-settings').tabIndex = 0;
+    $('nav-settings').tabIndex = 0; $('nav-close').tabIndex = 0;
+    paintStreak();
     paintOrbLabels();
-    // Back on the eclipse: return to the screen under it if you opened it from there, otherwise go home to Write.
-    pushLayer(function () {
-      shutNav();
-      if (current !== 'write' && layers[0] !== pageBack) { show('write'); }
-    });
+    // Back on the eclipse returns to the screen you were on
+    pushLayer(function () { shutNav(); });
     light();
   }
   function shutNav() {
@@ -2023,16 +2155,16 @@
     app.classList.remove('nav-open');
     $('nav').setAttribute('aria-hidden', 'true');
     Array.prototype.forEach.call(moonEls, function (m) { m.tabIndex = -1; });
-    $('nav-settings').tabIndex = -1;
+    $('nav-settings').tabIndex = -1; $('nav-close').tabIndex = -1;
     paintOrbLabels();
     return true;
   }
   // Tapping the eclipse again: back to the screen you were on
   function closeNav() {
     if (!shutNav()) { return; }
-    settleLayers(current);
+    popLayer();
   }
-  // Tapping a moon (or the gear): go to that screen and leave the back steps as if you had walked there from Write
+  // Tapping a moon (or the gear): go to that screen; the eclipse's back step goes with it
   function leaveNavTo(id, fromEl) {
     if (fromEl) {
       var r = fromEl.getBoundingClientRect(), ar = app.getBoundingClientRect(), grow = $('grow');
@@ -2042,8 +2174,7 @@
       setTimeout(function () { app.classList.remove('via-orb'); }, 950);
     }
     show(id);
-    shutNav();
-    settleLayers(id);
+    if (shutNav()) { popLayer(); }
   }
   ecl.addEventListener('click', function () { if (navOpen) { closeNav(); } else { openNav(); } });
   orbsEl.addEventListener('click', function (e) {
