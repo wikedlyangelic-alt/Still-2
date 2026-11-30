@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=9">
+<link rel="stylesheet" href="app.css?v=10">
 </head>
 <body>
 <div id="app">
@@ -27,8 +27,6 @@
           <p class="date" id="w-date"></p>
           <p class="clock" id="w-clock"></p>
         </div>
-        <button type="button" class="icon-btn bell-btn" id="w-bell" aria-label="Reminders"><span class="msr">notifications</span></button>
-        <button type="button" class="icon-btn cloud-btn" id="w-cloud" aria-label="Back up your moments"><span class="msr" id="w-cloud-icon">cloud_off</span></button>
       </header>
       <div class="write">
         <div class="kind-wheel" id="w-kinds" role="group" aria-label="What you are writing. Swipe up or down to change."></div>
@@ -89,6 +87,53 @@
       </section>
       <div class="chips" id="m-chips" role="group" aria-label="Show"></div>
       <div class="scroller" id="m-scroll"><div class="tl" id="m-tl"></div></div>
+    </section>
+
+    <section class="page" id="page-review" aria-label="Nightly review">
+      <header class="pagehead">
+        <h1 class="title" id="rv-title">Nightly review</h1>
+        <p class="muted small" id="rv-sub"></p>
+      </header>
+      <div class="review" id="rv-body"></div>
+    </section>
+
+    <section class="page" id="page-settings" aria-label="Settings">
+      <header class="pagehead">
+        <h1 class="title">Settings</h1>
+      </header>
+      <div class="settings">
+        <section class="s-group" aria-labelledby="s-you">
+          <h2 class="s-label" id="s-you">You</h2>
+          <div class="s-card">
+            <button type="button" class="s-row" id="s-account"><span class="msr s-icon">account_circle</span><span class="s-text"><span class="s-title">Account</span><span class="s-sub" id="s-account-sub"></span></span><span class="msr s-go">chevron_right</span></button>
+            <button type="button" class="s-row" id="s-remind"><span class="msr s-icon">notifications</span><span class="s-text"><span class="s-title">Reminders</span><span class="s-sub" id="s-remind-sub"></span></span><span class="msr s-go">chevron_right</span></button>
+          </div>
+        </section>
+        <section class="s-group" aria-labelledby="s-journal">
+          <h2 class="s-label" id="s-journal">Where your journal lives</h2>
+          <button type="button" class="switch-row" id="s-local" role="switch" aria-checked="false" aria-describedby="s-local-sub">
+            <span class="switch-text"><span class="switch-label">Keep it on this phone only</span><span class="switch-sub" id="s-local-sub"></span></span>
+            <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
+          <div class="s-card">
+            <button type="button" class="s-row" id="s-export"><span class="msr s-icon">download</span><span class="s-text"><span class="s-title">Save a copy</span><span class="s-sub" id="s-export-sub">A file with everything you have written.</span></span></button>
+            <button type="button" class="s-row" id="s-import"><span class="msr s-icon">upload</span><span class="s-text"><span class="s-title">Restore from a copy</span><span class="s-sub">Bring back entries from a saved file. Nothing here is removed.</span></span></button>
+            <button type="button" class="s-row danger" id="s-wipe" hidden><span class="msr s-icon">delete</span><span class="s-text"><span class="s-title">Delete my journal from the cloud</span><span class="s-sub">Erase the copy on Still's server. This phone keeps its copy.</span></span></button>
+          </div>
+          <input type="file" id="s-file" accept=".json,application/json" hidden>
+        </section>
+        <section class="s-group" aria-labelledby="s-yours">
+          <h2 class="s-label" id="s-yours">Make it yours</h2>
+          <div class="s-card">
+            <button type="button" class="s-row" id="s-custom"><span class="msr s-icon">palette</span><span class="s-text"><span class="s-title">Customize <span class="plus-tag">Plus</span></span><span class="s-sub">Colours, the eclipse, your own categories and questions. Coming soon.</span></span><span class="msr s-go">lock</span></button>
+          </div>
+        </section>
+        <button type="button" class="switch-row" id="a-demo" role="switch" aria-checked="false" aria-describedby="a-demo-sub" hidden>
+          <span class="switch-text"><span class="switch-label">Demo mode</span><span class="switch-sub" id="a-demo-sub"></span></span>
+          <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
+        </button>
+        <p class="version" id="a-version"></p>
+      </div>
     </section>
 
     <section class="page" id="page-meditate" aria-label="Meditate">
@@ -161,6 +206,7 @@
     <div id="nav-stars" class="stars" aria-hidden="true"></div>
     <div id="orbs"></div>
     <p id="nav-hint"></p>
+    <button type="button" class="icon-btn" id="nav-settings" aria-label="Settings" tabindex="-1"><span class="msr">settings</span></button>
   </div>
 
   <span id="grow" aria-hidden="true"></span>
@@ -222,11 +268,18 @@
         <button type="button" class="text-btn" id="a-signout">Sign out</button>
       </div>
       <p class="msg" id="a-msg" role="status"></p>
-      <button type="button" class="switch-row" id="a-demo" role="switch" aria-checked="false" aria-describedby="a-demo-sub" hidden>
-        <span class="switch-text"><span class="switch-label">Demo mode</span><span class="switch-sub" id="a-demo-sub"></span></span>
-        <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
-      </button>
-      <p class="version" id="a-version"></p>
+    </div>
+  </div>
+
+  <div class="sheet" id="sheet-confirm" aria-hidden="true">
+    <div class="scrim" data-close></div>
+    <div class="sheet-body" role="alertdialog" aria-modal="true" aria-labelledby="c-title" aria-describedby="c-text">
+      <h2 class="c-title" id="c-title"></h2>
+      <p class="c-text" id="c-text"></p>
+      <div class="c-actions">
+        <button type="button" class="pill-btn tonal" data-close>Cancel</button>
+        <button type="button" class="pill-btn danger-btn" id="c-ok"></button>
+      </div>
     </div>
   </div>
 
@@ -252,9 +305,9 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="icons.js?v=9"></script>
-<script src="eclipse.js?v=9"></script>
-<script src="vendor/supabase.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="icons.js?v=10"></script>
+<script src="eclipse.js?v=10"></script>
+<script src="vendor/supabase.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>

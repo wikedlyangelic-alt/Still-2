@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 9; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 10; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -65,13 +65,19 @@
   var DEMO_OWNER = 'ef3b1167-e0df-42d5-8044-618c1b9ff8b6';
   var DEMO = false, demoUnlocked = false;
   function loadReal() {
-    var db = { v: 1, moments: [], mind: [], importedV1: false };
+    var db = { v: 1, moments: [], mind: [], reflections: [], importedV1: false };
     try {
       var raw = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (raw && Array.isArray(raw.moments)) { db = raw; if (!Array.isArray(db.mind)) { db.mind = []; } }
+      if (raw && Array.isArray(raw.moments)) { db = raw; }
     } catch (e) {}
+    if (!Array.isArray(db.mind)) { db.mind = []; }
+    if (!Array.isArray(db.reflections)) { db.reflections = []; }
     return db;
   }
+  // Phone-only mode: the journal never leaves this phone. Nothing syncs while it is on (sign-in still works for reminders).
+  var LOCAL_KEY = 'still2-local-only';
+  var LOCAL = false;
+  try { LOCAL = localStorage.getItem(LOCAL_KEY) === '1'; } catch (e) {}
   var DB = loadReal();
   function persist() {
     try { localStorage.setItem(DEMO ? DEMO_KEY : KEY, JSON.stringify(DB)); }
@@ -99,6 +105,7 @@
       DEMO = true;
       DB = demoDb && Array.isArray(demoDb.moments) ? demoDb : makeDemo();
       if (!Array.isArray(DB.mind)) { DB.mind = []; }
+      if (!Array.isArray(DB.reflections)) { DB.reflections = []; }
     }
   } catch (e) {}
   var askedPersist = false;
@@ -123,7 +130,7 @@
     return m;
   }
   // Entries are always looked up by id: a sync can swap the object for a fresh copy.
-  function listFor(table) { return table === 'moments' ? DB.moments : DB.mind; }
+  function listFor(table) { return table === 'moments' ? DB.moments : table === 'reflections' ? DB.reflections : DB.mind; }
   function findEntry(table, id) { var l = listFor(table); for (var i = 0; i < l.length; i++) { if (l[i].id === id) { return l[i]; } } return null; }
   function touch(m) { m.updated_at = new Date().toISOString(); m.synced = false; persist(); dirtyAll(); syncSoon(400); }
   // Removing marks the entry, so the removal backs up like any other change.
@@ -155,8 +162,15 @@
       cols: 'id,kind,text,at,updated_at,deleted_at,server_updated_at',
       toRow: function (m) { return { id: m.id, kind: m.kind, text: m.text, at: m.at, updated_at: m.updated_at || m.at, deleted_at: m.deleted_at || null }; },
       fromRow: function (r) { return { id: r.id, kind: r.kind, text: r.text, at: r.at, updated_at: r.updated_at, synced: true }; }
+    },
+    reflections: {
+      list: function () { return DB.reflections; },
+      cols: 'id,entry_id,entry_kind,day,question,text,at,updated_at,deleted_at,server_updated_at',
+      toRow: function (m) { return { id: m.id, entry_id: m.entry_id, entry_kind: m.entry_kind, day: m.day, question: m.question, text: m.text, at: m.at, updated_at: m.updated_at || m.at, deleted_at: m.deleted_at || null }; },
+      fromRow: function (r) { return { id: r.id, entry_id: r.entry_id, entry_kind: r.entry_kind, day: r.day, question: r.question, text: r.text, at: r.at, updated_at: r.updated_at, synced: true }; }
     }
   };
+  var TABLE_NAMES = ['moments', 'mind_entries', 'reflections'];
   var CURSORS = 'still2-cursors';
   var AUTH_HASH = '';
   if (/(^|[#&])(access_token|error_description)=/.test(location.hash)) {
@@ -224,15 +238,16 @@
   }
   function setSync(state, msg) { SYNC.state = state; if (msg !== undefined) { SYNC.msg = msg; } paintCloud(); paintAccount(); }
   function syncNow() {
-    if (DEMO || !sb || !SYNC.user) { return Promise.resolve(false); }
+    if (DEMO || LOCAL || !sb || !SYNC.user) { return Promise.resolve(false); }
     if (SYNC.busy) { SYNC.again = true; return Promise.resolve(false); }
     if (navigator.onLine === false) { setSync('error', 'No connection right now. Your entries are safe on this phone.'); return Promise.resolve(false); }
     SYNC.busy = true;
     setSync('busy', '');
     var userId = SYNC.user.id;
-    return push('moments').then(function () { return push('mind_entries'); })
-      .then(function () { return pull('moments', userId); })
-      .then(function () { return pull('mind_entries', userId); })
+    var chain = Promise.resolve();
+    TABLE_NAMES.forEach(function (t) { chain = chain.then(function () { return push(t); }); });
+    TABLE_NAMES.forEach(function (t) { chain = chain.then(function () { return pull(t, userId); }); });
+    return chain
       .then(function () {
         DB.moments.sort(function (a, b) { return ms(b.at) - ms(a.at); });
         DB.mind.sort(function (a, b) { return ms(b.at) - ms(a.at); });
@@ -254,7 +269,7 @@
   }
   var syncTimer = null;
   function syncSoon(delay) {
-    if (DEMO || !sb || !SYNC.user) { return; }
+    if (DEMO || LOCAL || !sb || !SYNC.user) { return; }
     clearTimeout(syncTimer);
     syncTimer = setTimeout(syncNow, delay || 600);
   }
@@ -282,30 +297,36 @@
     var h = Math.round(m / 60); if (h < 24) { return plural(h, 'hour') + ' ago'; }
     return plural(Math.round(h / 24), 'day') + ' ago';
   }
+  // The account row in Settings shows who is signed in and where the journal is kept.
   function paintCloud() {
-    var icon = $('w-cloud-icon');
-    if (!SYNC.user) { setIcon(icon, 'cloud_off'); $('w-cloud').setAttribute('aria-label', 'Back up your moments'); return; }
-    setIcon(icon, SYNC.state === 'ok' ? 'cloud_done' : 'cloud');
-    $('w-cloud').setAttribute('aria-label', SYNC.state === 'ok' ? 'Backed up' : 'Backing up');
+    var sub = $('s-account-sub');
+    if (!sub) { return; }
+    if (!SYNC.user) { sub.textContent = LOCAL ? 'Not signed in. Your journal stays on this phone.' : 'Not signed in. Sign in to back up your journal.'; return; }
+    var who = SYNC.user.email || 'Signed in';
+    if (DEMO) { sub.textContent = who + ' · backup paused for demo mode'; return; }
+    if (LOCAL) { sub.textContent = who + ' · journal kept on this phone only'; return; }
+    sub.textContent = who + ' · ' + (SYNC.state === 'busy' ? 'backing up now' : SYNC.state === 'error' ? 'backup will retry' : SYNC.last ? 'backed up ' + ago(SYNC.last) : 'not backed up yet');
   }
   function paintAccount() {
     var inn = !!SYNC.user;
     $('a-in').hidden = !inn; $('a-out').hidden = inn;
-    $('acct-title').textContent = inn ? 'Backed up' : 'Back up your moments';
+    $('acct-title').textContent = !inn ? (LOCAL ? 'Your account' : 'Back up your moments') : LOCAL ? 'Signed in' : 'Backed up';
     if (inn) {
-      $('a-status').textContent = 'Signed in as ' + (SYNC.user.email || 'you') + '. ' + (SYNC.state === 'busy' ? 'Backing up now.' : SYNC.last ? 'Last backed up ' + ago(SYNC.last) + '.' : 'Not backed up yet.');
+      $('a-status').textContent = 'Signed in as ' + (SYNC.user.email || 'you') + '. ' + (LOCAL ? 'Your journal is kept on this phone only, so nothing is backed up. You can still get reminders.' : SYNC.state === 'busy' ? 'Backing up now.' : SYNC.last ? 'Last backed up ' + ago(SYNC.last) + '.' : 'Not backed up yet.');
       $('a-sync').disabled = SYNC.busy;
       $('a-sync').textContent = SYNC.busy ? 'Backing up…' : 'Back up now';
     } else {
-      $('a-status').textContent = sb ? 'Everything you write is saved on this phone. Sign in to keep a copy safe in the cloud and see it on other devices.' : 'Backup is not available right now. Everything is still saved on this phone.';
+      $('a-status').textContent = !sb ? 'Backup is not available right now. Everything is still saved on this phone.' : LOCAL ? 'Your journal stays on this phone. Signing in only turns on reminders; nothing you write is sent anywhere.' : 'Everything you write is saved on this phone. Sign in to keep a copy safe in the cloud and see it on other devices.';
     }
-    $('a-sync').hidden = DEMO;
+    $('a-sync').hidden = DEMO || LOCAL;
     if (DEMO) {
       $('acct-title').textContent = 'Backup paused';
       $('a-status').textContent = 'Demo mode is on, so backup is paused. Your own entries are safe on this phone and come back when you turn it off.';
     }
     $('a-msg').textContent = SYNC.msg || '';
     paintDemo();
+    paintCloud();
+    paintSettings();
   }
   function sendLink() {
     var email = String($('a-email').value || '').trim().toLowerCase();
@@ -441,7 +462,7 @@
     var PLAN = [[3, 1, 2], [4, 0, 1], [2, 1, 3], [5, 2, 1], [4, 1, 2], [6, 1, 1], [3, 0, 2], [5, 2, 1], [9, 1, 1], [4, 1, 2], [5, 2, 0], [6, 1, 1], [4, 2, 1], [3, 1, 1]];
     var seed = 20261126;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
-    var now = new Date(), db = { v: 1, moments: [], mind: [], importedV1: true, demo: true };
+    var now = new Date(), db = { v: 1, moments: [], mind: [], reflections: [], importedV1: true, demo: true };
     var gi = 0, oi = 0, hi = 0, hk = { afraid: 0, angry: 0, selfish: 0, resentful: 0 };
     function times(dayStart, n, isToday) {
       var out = [], i;
@@ -566,10 +587,11 @@
     remChain = p.catch(function () {});
     return p;
   }
+  // The Reminders row in Settings says whether they are on and when the next one comes.
   function paintBell() {
-    var on = remOn();
-    $('w-bell').classList.toggle('on', on);
-    $('w-bell').setAttribute('aria-label', on ? 'Reminders are on' : 'Reminders');
+    var row = myRow(), on = remOn(), sub = $('s-remind-sub');
+    $('s-remind').classList.toggle('on', on);
+    sub.textContent = !SYNC.user ? 'Sign in to get a gentle nudge a few times a day.' : on ? (row && row.next_at ? sentence('On. The next one is ' + nextLabel(row.next_at)) : 'On.') : 'Off';
   }
   function paintTimes(times) {
     var key = times.join(',');
@@ -641,7 +663,7 @@
       }
     }).catch(function () { paintRem(); });
   }
-  $('w-bell').addEventListener('click', function () {
+  $('s-remind').addEventListener('click', function () {
     REM.msg = ''; remPainted = '';
     paintRem();
     openSheet('sheet-remind');
@@ -712,11 +734,25 @@
   });
   paintBell();
 
-  /* ---------- layers: sheets and the eclipse close with the phone's back gesture ---------- */
+  /* ---------- layers: the phone's back gesture ---------- */
+  // Every layer is one step in the browser's history, so back undoes it: sheets, the voice blob, a meditation, the open eclipse.
+  // Write is home and has no step. Every other screen sits one step above it (pageBack), so:
+  //   back on a screen  -> opens the eclipse
+  //   back on the eclipse -> goes home to Write (or to the screen under it, if you opened the eclipse from there)
+  //   back on Write     -> leaves the app, like any Android home screen
   var layers = [];
   var ignorePop = 0;
   function pushLayer(close) { layers.push(close); try { history.pushState({ still: layers.length }, ''); } catch (e) {} }
   function popLayer() { if (!layers.length) { return; } layers.pop(); ignorePop++; try { history.back(); } catch (e) { ignorePop--; } }
+  function pageBack() { openNav(); }
+  // After moving to a screen: keep one step for any screen but Write, none for Write. Only ever trims or swaps steps
+  // (never pushes after going back), because history.back() lands later than pushState and would undo the push.
+  function settleLayers(target) {
+    var keep = target === 'write' ? 0 : 1, drop = layers.length - keep;
+    if (keep && !layers.length) { pushLayer(pageBack); return; }
+    if (keep) { layers[0] = pageBack; }
+    if (drop > 0) { layers.length = keep; ignorePop++; try { history.go(-drop); } catch (e) { ignorePop--; } }
+  }
   window.addEventListener('popstate', function () {
     if (ignorePop) { ignorePop--; return; }
     var close = layers.pop();
@@ -854,7 +890,7 @@
   /* ---------- pages ---------- */
   var current = 'write';
   var dirty = {};
-  function dirtyAll() { dirty = { write: 1, gratitude: 1, mind: 1, patterns: 1 }; }
+  function dirtyAll() { dirty = { write: 1, gratitude: 1, mind: 1, patterns: 1, review: 1, settings: 1 }; }
   dirtyAll();
 
   // Gratitude and the five Master your Mind kinds, in the order the Write wheel shows them
@@ -984,7 +1020,7 @@
     if (!text) { toast(wKind === 'gratitude' ? 'Write something first, or tap the mic and say it.' : 'Write a few words about what happened.'); ta.focus({ preventScroll: true }); return; }
     saveWritten(text);
   });
-  $('w-cloud').addEventListener('click', function () { paintAccount(); openSheet('sheet-account'); });
+  $('s-account').addEventListener('click', function () { paintAccount(); openSheet('sheet-account'); });
 
   // voice: a big moving blob listens, and your words appear underneath as you say them
   var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -1108,13 +1144,13 @@
       $('g-current').textContent = '';
       return;
     }
-    var html = '';
+    var html = '', refl = reflMap();
     groups.forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'moment');
       html += '<div class="tl-day" data-node data-label="' + esc(info.label) + '"><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = gOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
-        html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
+        html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p>' + reflLine(refl[m.id], 'gratitude') + '</div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1170,7 +1206,7 @@
       mTL.render('<div class="empty"><p>' + esc(msg) + '</p><button type="button" class="pill-btn" data-add="1">Add an entry</button></div>');
       return;
     }
-    var html = '';
+    var html = '', refl = reflMap();
     groups.forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'entry');
       info.sub = info.sub.replace('entrys', 'entries');
@@ -1178,7 +1214,7 @@
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         var k = KINDS[m.kind] || KINDS.others;
-        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
+        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p>' + reflLine(refl[m.id], m.kind) + '</div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1218,7 +1254,7 @@
     var a = e.target.closest('[data-add]');
     if (a) { openMindSheet(); return; }
     var g = e.target.closest('[data-go]');
-    if (g) { show(g.getAttribute('data-go')); }
+    if (g) { go(g.getAttribute('data-go')); }
   });
 
 
@@ -1644,13 +1680,266 @@
     $('p-body').innerHTML = html;
   }
 
-  var RENDER = { write: renderWrite, gratitude: renderGratitude, mind: renderMind, patterns: renderPatterns, meditate: paintMed };
+  /* ---------- Nightly review ---------- */
+  // Pick moments from the day, then answer one question about each. Each answer is a reflection, kept with its entry
+  // and backed up like entries are. Before 4 a.m. the review is still about the day before.
+  var RQ = {
+    gratitude: { q: 'Why did this make you grateful?', label: 'Why' },
+    others: { q: 'How did it feel to do this for them?', label: 'How it felt' },
+    angry: { q: 'Next time, how would you like to respond?', label: 'Next time' },
+    afraid: { q: 'What is one small step you could take anyway?', label: 'Next step' },
+    selfish: { q: 'What would the generous choice have been?', label: 'The generous choice' },
+    resentful: { q: 'In the future, how would you handle this differently?', label: 'Next time' }
+  };
+  var RV = { step: 'pick', picked: {}, queue: [], i: 0, day: null, drafts: {}, saved: {} };
+  function reviewDay() { var d = new Date(); if (d.getHours() < 4) { d.setDate(d.getDate() - 1); } return startOfDay(d); }
+  function dayEntries(day) {
+    var k = dayKey(day), out = [];
+    live(DB.moments).forEach(function (m) { if (dayKey(new Date(m.at)) === k) { out.push({ id: m.id, kind: 'gratitude', text: m.text, at: m.at }); } });
+    live(DB.mind).forEach(function (m) { if (dayKey(new Date(m.at)) === k && KINDS[m.kind]) { out.push({ id: m.id, kind: m.kind, text: m.text, at: m.at }); } });
+    return out.sort(function (a, b) { return ms(a.at) - ms(b.at); });
+  }
+  // the newest reflection for each entry
+  function reflMap() {
+    var map = {};
+    DB.reflections.forEach(function (r) {
+      if (r.deleted_at) { return; }
+      var b = map[r.entry_id];
+      if (!b || ms(r.updated_at) > ms(b.updated_at)) { map[r.entry_id] = r; }
+    });
+    return map;
+  }
+  function reflLine(r, kind) { return r && RQ[kind] ? '<p class="tl-refl"><b>' + esc(RQ[kind].label) + '</b>' + esc(r.text) + '</p>' : ''; }
+  function saveReflection(e, text) {
+    var r = reflMap()[e.id], now = new Date().toISOString();
+    if (r) {
+      if (r.text === text) { return; }
+      r.text = text; r.question = RQ[e.kind].q; touch(r);
+      return;
+    }
+    DB.reflections.unshift({ id: uid(), entry_id: e.id, entry_kind: e.kind, day: dayKey(RV.day), question: RQ[e.kind].q, text: text, at: now, updated_at: now, synced: false });
+    persist(); keepStorage(); dirtyAll(); syncSoon(400);
+  }
+  function entryCount(n) { return n === 1 ? '1 entry' : n + ' entries'; }
+  function renderReview() {
+    if (RV.step !== 'pick' && (!RV.day || dayKey(RV.day) !== dayKey(reviewDay()))) { RV.step = 'pick'; RV.picked = {}; RV.drafts = {}; }
+    if (RV.step === 'pick') { RV.day = reviewDay(); }
+    var day = RV.day, isToday = dayKey(day) === dayKey(new Date()), dayName = isToday ? 'Today' : WEEKDAYS[day.getDay()];
+    var body = $('rv-body');
+    if (RV.step === 'pick') {
+      var list = dayEntries(day), refl = reflMap();
+      // forget picks for entries that are gone
+      Object.keys(RV.picked).forEach(function (id) { if (!list.some(function (e) { return e.id === id; })) { delete RV.picked[id]; } });
+      var done = list.filter(function (e) { return refl[e.id]; }).length;
+      $('rv-sub').textContent = dayName + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + ' · ' + entryCount(list.length) + (done ? ' · ' + done + ' reflected' : '');
+      if (!list.length) {
+        body.innerHTML = '<div class="empty"><p>Nothing written ' + (isToday ? 'today' : 'that day') + ' yet. As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
+        return;
+      }
+      var html = '<p class="rv-lead">Tap the moments you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
+      list.forEach(function (e) {
+        var K = KINDS[e.kind], on = !!RV.picked[e.id];
+        html += '<button type="button" class="rv-item" data-id="' + esc(e.id) + '" aria-pressed="' + on + '" style="--c:' + K.color + '"><span class="rv-tick" aria-hidden="true">' + iconSvg('check') + '</span><span class="rv-main"><span class="rv-meta"><b>' + esc(K.label) + '</b> · ' + esc(timeLabel(new Date(e.at))) + (refl[e.id] ? '<span class="rv-badge">Reflected</span>' : '') + '</span><span class="rv-text">' + esc(e.text) + '</span></span></button>';
+      });
+      html += '</div>';
+      var n = Object.keys(RV.picked).length;
+      html += '<div class="rv-foot"><button type="button" class="pill-btn wide" id="rv-start"' + (n ? '' : ' disabled') + '>' + (n ? 'Reflect on ' + (n === 1 ? 'this one' : n) : 'Pick a few moments') + '</button></div>';
+      body.innerHTML = html;
+      return;
+    }
+    if (RV.step === 'step') {
+      var e = RV.queue[RV.i], K2 = KINDS[e.kind], r = reflMap()[e.id];
+      var draft = RV.drafts[e.id] != null ? RV.drafts[e.id] : r ? r.text : '';
+      $('rv-sub').textContent = dayName + ' · ' + (RV.i + 1) + ' of ' + RV.queue.length;
+      var dots = RV.queue.map(function (q, j) { return '<i class="' + (j < RV.i ? 'past' : j === RV.i ? 'now' : '') + '" style="--c:' + KINDS[q.kind].color + '"></i>'; }).join('');
+      body.innerHTML = '<div class="rv-step" style="--c:' + K2.color + ';--c-on:' + K2.on + '">' +
+        '<div class="rv-progress">' + (RV.i ? '<button type="button" class="icon-btn" id="rv-prev" aria-label="Previous moment"><span class="msr">' + iconSvg('arrow_back') + '</span></button>' : '<span class="rv-gap"></span>') + '<span class="rv-dots" aria-hidden="true">' + dots + '</span></div>' +
+        '<div class="rv-entry"><span class="rv-meta"><b>' + esc(K2.label) + '</b> · ' + esc(timeLabel(new Date(e.at))) + '</span><p>' + esc(e.text) + '</p></div>' +
+        '<h2 class="rv-q" id="rv-q">' + esc(RQ[e.kind].q) + '</h2>' +
+        '<label class="rv-field"><span class="sr-only">Your answer</span><textarea id="rv-text" rows="3" maxlength="4000" aria-labelledby="rv-q" placeholder="A sentence or two is plenty">' + esc(draft) + '</textarea></label>' +
+        '<div class="rv-actions"><button type="button" class="text-btn" id="rv-skip">Skip</button><button type="button" class="pill-btn rv-next" id="rv-next">' + (RV.i === RV.queue.length - 1 ? 'Finish' : 'Next') + '</button></div></div>';
+      fitReviewText();
+      return;
+    }
+    // done
+    var saved = Object.keys(RV.saved).length;
+    $('rv-sub').textContent = dayName + ' · closed';
+    body.innerHTML = '<div class="rv-closed"><span class="rv-moon" aria-hidden="true">' + iconSvg('bedtime') + '</span><h2>Day closed.</h2><p>' + (saved ? 'You sat with ' + (saved === 1 ? 'one moment' : saved + ' moments') + ' from ' + (isToday ? 'today' : 'the day') + '. Each answer is saved under its entry in Gratitude and Master your Mind.' : 'Nothing saved this time, and that is fine. Come back whenever you like.') + '</p><p class="rv-night">Sleep well.</p></div>' +
+      '<div class="rv-foot"><button type="button" class="pill-btn wide" id="rv-finish">Done</button></div>';
+  }
+  function fitReviewText() { var t = $('rv-text'); if (!t) { return; } t.style.height = 'auto'; t.style.height = Math.min(220, Math.max(84, t.scrollHeight)) + 'px'; }
+  function keepDraft() { var t = $('rv-text'), e = RV.queue[RV.i]; if (t && e && RV.step === 'step') { RV.drafts[e.id] = t.value; } }
+  function reviewNext(save) {
+    var e = RV.queue[RV.i], t = $('rv-text');
+    var text = t ? String(t.value || '').trim() : '';
+    if (save && text) { saveReflection(e, text); RV.saved[e.id] = true; }
+    delete RV.drafts[e.id];
+    RV.i++;
+    if (RV.i >= RV.queue.length) { RV.step = 'done'; }
+    renderReview();
+    $('rv-body').scrollTop = 0;
+    var nt = $('rv-text'); if (nt && !reduceMotion) { setTimeout(function () { try { nt.focus({ preventScroll: true }); } catch (err) {} }, 60); }
+  }
+  // Leaving the screen keeps a review in progress; a finished one starts fresh next time
+  function leaveReview() {
+    keepDraft();
+    if (RV.step === 'done') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; }
+  }
+  $('rv-body').addEventListener('click', function (e) {
+    var it = e.target.closest('.rv-item');
+    if (it) {
+      var id = it.getAttribute('data-id');
+      if (RV.picked[id]) { delete RV.picked[id]; } else { RV.picked[id] = true; }
+      it.setAttribute('aria-pressed', String(!!RV.picked[id]));
+      var n = Object.keys(RV.picked).length, b = $('rv-start');
+      b.disabled = !n; b.textContent = n ? 'Reflect on ' + (n === 1 ? 'this one' : n) : 'Pick a few moments';
+      return;
+    }
+    var id2 = e.target.closest('button') && e.target.closest('button').id;
+    if (id2 === 'rv-start') {
+      RV.queue = dayEntries(RV.day).filter(function (x) { return RV.picked[x.id]; });
+      if (!RV.queue.length) { return; }
+      RV.i = 0; RV.step = 'step'; RV.saved = {};
+      renderReview();
+      var t = $('rv-text'); if (t) { setTimeout(function () { try { t.focus({ preventScroll: true }); } catch (err) {} }, 80); }
+    } else if (id2 === 'rv-next') { reviewNext(true); }
+    else if (id2 === 'rv-skip') { reviewNext(false); }
+    else if (id2 === 'rv-prev') { keepDraft(); RV.i = Math.max(0, RV.i - 1); renderReview(); }
+    else if (id2 === 'rv-finish') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; RV.drafts = {}; renderReview(); }
+  });
+  $('rv-body').addEventListener('input', function (e) { if (e.target.id === 'rv-text') { fitReviewText(); keepDraft(); } });
+
+  /* ---------- Settings ---------- */
+  var EXPORT_KEY = 'still2-last-export';
+  function paintSettings() {
+    if (!$('s-local')) { return; }
+    $('s-local').setAttribute('aria-checked', LOCAL ? 'true' : 'false');
+    $('s-local').disabled = DEMO;
+    $('s-local-sub').textContent = DEMO ? 'Turn off demo mode to change this.' : LOCAL ? 'On. Nothing you write leaves this phone. Save a copy now and then: if this phone is lost or reset, the journal goes with it.' : SYNC.user ? 'Off. Your journal is backed up to your account, so it is safe if you lose this phone.' : 'Off. Sign in to back up your journal, or turn this on to keep it here for good.';
+    $('s-wipe').hidden = !(LOCAL && SYNC.user && sb && !DEMO);
+    var n = live(DB.moments).length + live(DB.mind).length, last = null;
+    try { var li = localStorage.getItem(EXPORT_KEY); if (li) { last = new Date(li); } } catch (e) {}
+    $('s-export-sub').textContent = 'A file with all ' + entryCount(n) + (DB.reflections.length ? ' and your reflections' : '') + '. ' + (last ? 'Last saved ' + ago(last) + '.' : 'Not saved yet.');
+  }
+  var confirmRun = null;
+  function confirmSheet(o) {
+    $('c-title').textContent = o.title; $('c-text').textContent = o.text; $('c-ok').textContent = o.ok;
+    confirmRun = o.run;
+    openSheet('sheet-confirm');
+  }
+  $('c-ok').addEventListener('click', function () { var run = confirmRun; confirmRun = null; closeSheet('sheet-confirm'); if (run) { run(); } });
+  function allRows() { return DB.moments.concat(DB.mind, DB.reflections); }
+  // Everything here counts as not backed up, and the next sync starts from the beginning.
+  function resendAll() {
+    allRows().forEach(function (m) { m.synced = false; });
+    persist();
+    try { localStorage.removeItem(CURSORS); } catch (e) {}
+  }
+  $('s-local').addEventListener('click', function () {
+    if (DEMO) { toast('Turn off demo mode first.'); return; }
+    if (!LOCAL) {
+      LOCAL = true; clearTimeout(syncTimer);
+      try { localStorage.setItem(LOCAL_KEY, '1'); } catch (e) {}
+      toast('Your journal now stays on this phone only.');
+    } else {
+      LOCAL = false;
+      try { localStorage.removeItem(LOCAL_KEY); } catch (e) {}
+      resendAll();
+      toast(SYNC.user ? 'Backing up your journal again.' : 'Sign in to back up your journal.');
+      syncSoon(150);
+    }
+    paintAccount();
+  });
+  function wipeCloud() {
+    if (!sb || !SYNC.user || !LOCAL) { return; }
+    if (SYNC.busy) { setTimeout(wipeCloud, 500); return; }
+    var userId = SYNC.user.id, chain = Promise.resolve();
+    $('s-wipe').disabled = true;
+    toast('Deleting your journal from the cloud…');
+    ['reflections', 'mind_entries', 'moments'].forEach(function (t) {
+      chain = chain.then(function () { return sb.from(t).delete().eq('user_id', userId).then(function (res) { if (res.error) { throw res.error; } }); });
+    });
+    chain.then(function () {
+      resendAll();
+      SYNC.last = null;
+      try { localStorage.removeItem('still2-sync-last'); } catch (e) {}
+      toast('Done. Your journal now lives only on this phone.');
+    }).catch(function (err) { toast(errText(err)); }).then(function () { $('s-wipe').disabled = false; paintAccount(); });
+  }
+  $('s-wipe').addEventListener('click', function () {
+    if (!SYNC.user) { return; }
+    confirmSheet({
+      title: 'Delete your journal from the cloud?',
+      text: 'Every moment, Master your Mind entry and reflection backed up to ' + (SYNC.user.email || 'your account') + ' is erased from Still’s server, including moments the first Still app saved there. The copy on this phone stays exactly as it is. This can’t be undone, so save a copy first if you want one.',
+      ok: 'Delete from the cloud',
+      run: wipeCloud
+    });
+  });
+  function cleanList(l) { return l.map(function (m) { var o = {}; Object.keys(m).forEach(function (k) { if (k !== 'synced') { o[k] = m[k]; } }); return o; }); }
+  $('s-export').addEventListener('click', function () {
+    if (DEMO) { toast('Turn off demo mode first, so the copy has your own entries.'); return; }
+    var name = 'still-journal-' + dayKey(new Date()) + '.json';
+    var data = { app: 'Still', format: 1, exported_at: new Date().toISOString(), moments: cleanList(DB.moments), mind: cleanList(DB.mind), reflections: cleanList(DB.reflections) };
+    try {
+      var blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 5000);
+      try { localStorage.setItem(EXPORT_KEY, new Date().toISOString()); } catch (e) {}
+      toast('Saved ' + name + ' to your Downloads.');
+      paintSettings();
+    } catch (e) { toast('Could not save the file on this phone.'); }
+  });
+  $('s-import').addEventListener('click', function () {
+    if (DEMO) { toast('Turn off demo mode first.'); return; }
+    $('s-file').value = ''; $('s-file').click();
+  });
+  var UUIDISH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function okText(t) { return typeof t === 'string' && t.trim().length > 0 && t.length <= 4000; }
+  function okWhen(t) { return typeof t === 'string' && !isNaN(Date.parse(t)); }
+  // Adds what is missing and takes the newer copy of anything edited in both places. Never removes anything.
+  function mergeIn(list, items, pick) {
+    var n = 0;
+    (Array.isArray(items) ? items : []).forEach(function (raw) {
+      var it = raw && UUIDISH.test(String(raw.id || '')) && okWhen(raw.at) ? pick(raw) : null;
+      if (!it) { return; }
+      it.id = raw.id; it.at = raw.at; it.updated_at = okWhen(raw.updated_at) ? raw.updated_at : raw.at; it.deleted_at = okWhen(raw.deleted_at) ? raw.deleted_at : null; it.synced = false;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id !== it.id) { continue; }
+        if (ms(it.updated_at) > ms(list[i].updated_at)) { list[i] = it; n++; }
+        return;
+      }
+      list.push(it); n++;
+    });
+    return n;
+  }
+  $('s-file').addEventListener('change', function () {
+    var f = this.files && this.files[0];
+    if (!f) { return; }
+    f.text().then(function (txt) {
+      var d = JSON.parse(txt);
+      if (!d || d.app !== 'Still' || !Array.isArray(d.moments)) { throw new Error('not still'); }
+      var n = mergeIn(DB.moments, d.moments, function (m) { return okText(m.text) ? { text: m.text, source: m.source === 'voice' ? 'voice' : 'typed' } : null; });
+      n += mergeIn(DB.mind, d.mind, function (m) { return okText(m.text) && KIND_ORDER.indexOf(m.kind) >= 0 ? { kind: m.kind, text: m.text } : null; });
+      n += mergeIn(DB.reflections, d.reflections, function (m) {
+        return okText(m.text) && UUIDISH.test(String(m.entry_id || '')) && KINDS[m.entry_kind] && typeof m.question === 'string' && m.question && /^\d{4}-\d\d-\d\d$/.test(String(m.day || ''))
+          ? { entry_id: m.entry_id, entry_kind: m.entry_kind, day: m.day, question: m.question.slice(0, 300), text: m.text } : null;
+      });
+      DB.moments.sort(function (a, b) { return ms(b.at) - ms(a.at); });
+      DB.mind.sort(function (a, b) { return ms(b.at) - ms(a.at); });
+      persist(); dirtyAll(); renderCurrent(); syncSoon(400);
+      toast(n ? 'Brought back ' + entryCount(n).replace('entry', 'item').replace('entries', 'items') + '.' : 'Everything in that file is already here.');
+    }).catch(function () { toast('That file is not a Still copy.'); });
+  });
+  $('s-custom').addEventListener('click', function () { toast('Customize comes with Still Plus. Coming soon.'); });
+
+  var RENDER = { write: renderWrite, gratitude: renderGratitude, mind: renderMind, patterns: renderPatterns, meditate: paintMed, review: renderReview, settings: paintSettings };
   function renderCurrent() {
     if (dirty[current] && RENDER[current]) { dirty[current] = 0; RENDER[current](); }
     else if (current === 'gratitude') { gTL.measure(); }
     else if (current === 'mind') { mTL.measure(); }
   }
   function show(id) {
+    if (id !== current && current === 'review') { leaveReview(); }
     current = id;
     Array.prototype.forEach.call(document.querySelectorAll('.page'), function (p) { p.classList.toggle('active', p.id === 'page-' + id); });
     if (RENDER[id]) { dirty[id] = 1; }
@@ -1659,17 +1948,26 @@
     runClock();
     if (id === 'write') { placeKindWheel(); }
   }
+  // Moving between screens without the eclipse (buttons inside a screen): keeps the back steps right.
+  function go(id) {
+    if (id === current) { return; }
+    if (navOpen) { leaveNavTo(id); return; }
+    settleLayers(id);
+    show(id);
+  }
 
   /* ---------- the eclipse and its moons ---------- */
   var PAGES = [
     { id: 'write', name: 'Write', icon: 'edit' },
     { id: 'gratitude', name: 'Gratitude', icon: 'auto_awesome' },
     { id: 'mind', name: 'Master your Mind', icon: 'psychology' },
+    { id: 'review', name: 'Nightly review', icon: 'bedtime' },
     { id: 'meditate', name: 'Meditate', icon: 'self_improvement' },
     { id: 'affirm', name: 'Affirmations', icon: 'favorite' },
     { id: 'patterns', name: 'Patterns', icon: 'insights' }
   ];
-  var ANGLES = [-90, -30, 30, 90, 150, 210];
+  // Seven moons, evenly spaced, starting with Write at the top
+  var ANGLES = PAGES.map(function (p, i) { return -90 + i * 360 / PAGES.length; });
   var orbsEl = $('orbs'), ecl = $('eclipse'), navOpen = false;
   if (window.STILL_ECLIPSE) { ecl.insertAdjacentHTML('afterbegin', window.STILL_ECLIPSE.small() + window.STILL_ECLIPSE.big()); }
   orbsEl.innerHTML = PAGES.map(function (p, i) {
@@ -1697,7 +1995,7 @@
     if (navOpen || reduceMotion) { light(); }
   }
   window.addEventListener('resize', layout);
-  function pageName(id) { for (var i = 0; i < PAGES.length; i++) { if (PAGES[i].id === id) { return PAGES[i].name; } } return ''; }
+  function pageName(id) { if (id === 'settings') { return 'Settings'; } for (var i = 0; i < PAGES.length; i++) { if (PAGES[i].id === id) { return PAGES[i].name; } } return ''; }
   function paintOrbLabels() {
     PAGES.forEach(function (p, i) { labelEls[i].style.fontWeight = p.id === current ? '600' : '500'; });
     $('nav-hint').textContent = 'Tap the eclipse to go back to ' + pageName(current);
@@ -1710,31 +2008,50 @@
     app.classList.add('nav-open');
     $('nav').setAttribute('aria-hidden', 'false');
     Array.prototype.forEach.call(moonEls, function (m) { m.tabIndex = 0; });
+    $('nav-settings').tabIndex = 0;
     paintOrbLabels();
-    pushLayer(function () { closeNav(true); });
+    // Back on the eclipse: return to the screen under it if you opened it from there, otherwise go home to Write.
+    pushLayer(function () {
+      shutNav();
+      if (current !== 'write' && layers[0] !== pageBack) { show('write'); }
+    });
     light();
   }
-  function closeNav(fromBack) {
-    if (!navOpen) { return; }
+  function shutNav() {
+    if (!navOpen) { return false; }
     navOpen = false;
     app.classList.remove('nav-open');
     $('nav').setAttribute('aria-hidden', 'true');
     Array.prototype.forEach.call(moonEls, function (m) { m.tabIndex = -1; });
+    $('nav-settings').tabIndex = -1;
     paintOrbLabels();
-    if (!fromBack) { popLayer(); }
+    return true;
+  }
+  // Tapping the eclipse again: back to the screen you were on
+  function closeNav() {
+    if (!shutNav()) { return; }
+    settleLayers(current);
+  }
+  // Tapping a moon (or the gear): go to that screen and leave the back steps as if you had walked there from Write
+  function leaveNavTo(id, fromEl) {
+    if (fromEl) {
+      var r = fromEl.getBoundingClientRect(), ar = app.getBoundingClientRect(), grow = $('grow');
+      grow.style.left = (r.left - ar.left + r.width / 2 - 32) + 'px'; grow.style.top = (r.top - ar.top + r.height / 2 - 32) + 'px';
+      grow.classList.remove('go'); void grow.offsetWidth; grow.classList.add('go');
+      app.classList.add('via-orb');
+      setTimeout(function () { app.classList.remove('via-orb'); }, 950);
+    }
+    show(id);
+    shutNav();
+    settleLayers(id);
   }
   ecl.addEventListener('click', function () { if (navOpen) { closeNav(); } else { openNav(); } });
   orbsEl.addEventListener('click', function (e) {
     var b = e.target.closest('.moon');
     if (!b || !navOpen) { return; }
-    var r = b.getBoundingClientRect(), ar = app.getBoundingClientRect(), grow = $('grow');
-    grow.style.left = (r.left - ar.left) + 'px'; grow.style.top = (r.top - ar.top) + 'px';
-    grow.classList.remove('go'); void grow.offsetWidth; grow.classList.add('go');
-    app.classList.add('via-orb');
-    show(b.getAttribute('data-page'));
-    closeNav();
-    setTimeout(function () { app.classList.remove('via-orb'); }, 950);
+    leaveNavTo(b.getAttribute('data-page'), b);
   });
+  $('nav-settings').addEventListener('click', function () { if (navOpen) { leaveNavTo('settings', $('nav-settings')); } });
 
   // The bright point on the eclipse's edge is the sun. Circles near it light up; the far ones fall into shadow.
   var rot = 0, lastT = 0, rotEls = ecl.querySelectorAll('.e-rot');
@@ -1773,9 +2090,8 @@
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } }); }
   // Opened from a reminder: go to Write (unless something is open mid-edit).
   function fromReminder() {
-    if (document.querySelector('.sheet.open')) { return; }
-    if (navOpen) { closeNav(); }
-    if (current !== 'write') { show('write'); }
+    if (document.querySelector('.sheet.open') || app.classList.contains('focus') || app.classList.contains('listening')) { return; }
+    if (navOpen) { leaveNavTo('write'); } else { go('write'); }
   }
   if (/[?&]from=reminder/.test(location.search)) { try { history.replaceState(null, '', location.pathname); } catch (e) {} }
   if ('serviceWorker' in navigator) {
@@ -1785,5 +2101,5 @@
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
   $('a-version').textContent = 'Still 2 · version ' + VERSION;
-  window.Still2 = { version: VERSION, data: function () { return JSON.parse(JSON.stringify(DB)); }, sync: syncNow, show: show };
+  window.Still2 = { version: VERSION, data: function () { return JSON.parse(JSON.stringify(DB)); }, sync: syncNow, show: go, layers: function () { return layers.length; } };
 })();
