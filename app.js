@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 10; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 11; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -2232,5 +2232,12 @@
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
   $('a-version').textContent = 'Still 2 · version ' + VERSION;
+  // The app is ready: fade the loading screen away (it only showed its eclipse if loading took more than a moment)
+  (function () {
+    var boot = document.getElementById('boot');
+    if (!boot) { return; }
+    boot.classList.add('done');
+    setTimeout(function () { if (boot.parentNode) { boot.parentNode.removeChild(boot); } }, 400);
+  })();
   window.Still2 = { version: VERSION, data: function () { return JSON.parse(JSON.stringify(DB)); }, sync: syncNow, show: go, layers: function () { return layers.length; } };
 })();
