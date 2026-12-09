@@ -71,5 +71,52 @@
       '<circle cx="150" cy="150" r="62.8" fill="#050409"/>' +
       '<g class="e-rot">' + sunGroup(1, false) + '</g></svg>';
   }
-  window.STILL_ECLIPSE = { small: small, big: big };
+  // the opening eclipse (loading screen, about 126px): the big eclipse's corona, drawn bolder so its rays read at that size.
+  // Its own ids (b-) so it never clashes with the open eclipse while both are on the page.
+  function boot() {
+    var r = rng(23), defs = '', out = '';
+    defs += '<radialGradient id="b-fade" gradientUnits="userSpaceOnUse" cx="150" cy="150" r="150">' +
+      '<stop offset="0.41" stop-color="#FFF3DC" stop-opacity="1"/><stop offset="0.46" stop-color="#FFF1D6" stop-opacity=".9"/><stop offset="0.55" stop-color="#FFEFD0" stop-opacity=".5"/>' +
+      '<stop offset="0.7" stop-color="#FFEBC8" stop-opacity=".2"/><stop offset="0.86" stop-color="#FFE8C2" stop-opacity=".06"/><stop offset="1" stop-color="#FFE8C2" stop-opacity="0"/></radialGradient>';
+    defs += '<radialGradient id="b-inner" gradientUnits="userSpaceOnUse" cx="150" cy="150" r="84">' +
+      '<stop offset="0.72" stop-color="#FFF4E0" stop-opacity="0"/><stop offset="0.76" stop-color="#FFF4E0" stop-opacity=".6"/><stop offset="0.84" stop-color="#FFF1D6" stop-opacity=".2"/><stop offset="1" stop-color="#FFF1D6" stop-opacity="0"/></radialGradient>';
+    defs += '<radialGradient id="b-bead" gradientUnits="userSpaceOnUse" cx="' + f2(C + 63.4 * Math.cos(SUN)) + '" cy="' + f2(C + 63.4 * Math.sin(SUN)) + '" r="34">' +
+      '<stop offset="0" stop-color="#FFFFFF"/><stop offset=".22" stop-color="#FFF6DE" stop-opacity=".8"/><stop offset=".55" stop-color="#F6D58A" stop-opacity=".2"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>';
+    defs += '<filter id="b-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3"/></filter>';
+    out += '<circle cx="150" cy="150" r="84" fill="url(#b-inner)"/>';
+    var pet = '';
+    [[EQ, 76, 0.28], [EQ + Math.PI, 72, 0.26], [EQ + 0.55, 50, 0.17], [EQ - 0.6, 54, 0.16], [EQ + Math.PI + 0.62, 48, 0.16], [EQ + Math.PI - 0.5, 56, 0.18], [EQ + Math.PI / 2, 26, 0.12], [EQ - Math.PI / 2, 24, 0.12]].forEach(function (p) {
+      var a = p[0], L = p[1], hw = p[2], bend = (r() - 0.5) * 0.18, r0 = 63;
+      var tx = C + (r0 + L) * Math.cos(a + bend), ty = C + (r0 + L) * Math.sin(a + bend);
+      var c1 = r0 + L * 0.45;
+      pet += '<path d="M' + f2(C + r0 * Math.cos(a - hw)) + ' ' + f2(C + r0 * Math.sin(a - hw)) +
+        ' Q' + f2(C + c1 * Math.cos(a - hw * 0.7 + bend * 0.5)) + ' ' + f2(C + c1 * Math.sin(a - hw * 0.7 + bend * 0.5)) + ' ' + f2(tx) + ' ' + f2(ty) +
+        ' Q' + f2(C + c1 * Math.cos(a + hw * 0.7 + bend * 0.5)) + ' ' + f2(C + c1 * Math.sin(a + hw * 0.7 + bend * 0.5)) + ' ' + f2(C + r0 * Math.cos(a + hw)) + ' ' + f2(C + r0 * Math.sin(a + hw)) +
+        'Z" fill="url(#b-fade)" fill-opacity="' + f2(0.36 + r() * 0.16) + '"/>';
+    });
+    out += '<g filter="url(#b-soft)">' + pet + '</g>';
+    // rays all the way round, longest along the sun's equator; each one flickers at its own pace
+    for (var i = 0; i < 170; i++) {
+      var a = (i / 170) * Math.PI * 2 + (r() - 0.5) * 0.05, eq = Math.pow(Math.abs(Math.cos(a - EQ)), 2.2);
+      var L = 9 + Math.pow(r(), 1.7) * 20 + eq * (8 + Math.pow(r(), 1.3) * 50), r0 = 63.4, cv = (r() - 0.5) * 0.06 + Math.sin(2 * (a - EQ)) * 0.05;
+      var ex = C + (r0 + L) * Math.cos(a + cv), ey = C + (r0 + L) * Math.sin(a + cv), mx = C + (r0 + L * 0.5) * Math.cos(a + cv * 0.35), my = C + (r0 + L * 0.5) * Math.sin(a + cv * 0.35);
+      out += '<path class="fl" style="--fd:' + f2(0.9 + r() * 1.8) + 's;--fo:' + f2(-r() * 3) + 's" d="M' + f2(C + r0 * Math.cos(a)) + ' ' + f2(C + r0 * Math.sin(a)) + ' Q' + f2(mx) + ' ' + f2(my) + ' ' + f2(ex) + ' ' + f2(ey) +
+        '" fill="none" stroke="url(#b-fade)" stroke-width="' + f2(1 + r() * 1.1 + eq * 0.5) + '" stroke-opacity="' + f2(0.42 + r() * 0.4) + '" stroke-linecap="round"/>';
+    }
+    // the sun on the rim: a soft flare, four rays and a bright bead, with the lit edge of the rim beside it
+    var bx = C + 63.4 * Math.cos(SUN), by = C + 63.4 * Math.sin(SUN), sun = '<circle cx="' + f2(bx) + '" cy="' + f2(by) + '" r="34" fill="url(#b-bead)"/>';
+    [0, 45, 90, 135].forEach(function (q, i) {
+      var qa = (q + 225) * Math.PI / 180, l = i % 2 ? 14 : 30;
+      sun += '<line x1="' + f2(bx - l * Math.cos(qa)) + '" y1="' + f2(by - l * Math.sin(qa)) + '" x2="' + f2(bx + l * Math.cos(qa)) + '" y2="' + f2(by + l * Math.sin(qa)) + '" stroke="#FFFBF0" stroke-width="' + (i % 2 ? 1.6 : 2.4) + '" stroke-linecap="round" opacity=".92"/>';
+    });
+    sun += '<circle cx="' + f2(bx) + '" cy="' + f2(by) + '" r="6.5" fill="#FFFEF8"/>';
+    var rim = '<path d="' + arc(C, C, 63.6, SUN - 0.9, SUN + 0.9) + '" fill="none" stroke="#FFF8EA" stroke-width="4.4" stroke-linecap="round" opacity=".82"/>';
+    [[0.3, 0.22], [0.17, 0.48], [0.07, 0.85]].forEach(function (sp) { rim += '<path d="' + arc(C, C, 62.9, SUN - sp[0], SUN + sp[0]) + '" fill="none" stroke="#FF6E57" stroke-width="3.2" stroke-linecap="round" opacity="' + sp[1] + '"/>'; });
+    return '<svg class="ecl-boot" viewBox="0 0 300 300" aria-hidden="true" focusable="false"><defs>' + defs + '</defs><g class="breathe">' + out + '</g>' +
+      '<circle cx="150" cy="150" r="64.4" fill="none" stroke="#FFF6E6" stroke-width="2.6" opacity=".92"/>' +
+      '<g class="e-rot">' + rim + '</g>' +
+      '<circle cx="150" cy="150" r="62.6" fill="#050409"/>' +
+      '<g class="e-rot">' + sun + '</g></svg>';
+  }
+  window.STILL_ECLIPSE = { small: small, big: big, boot: boot };
 })();
