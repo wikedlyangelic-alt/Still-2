@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 14; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 15; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -505,29 +505,55 @@
     return db;
   }
 
-  /* ---------- reminders: notifications a few times a day ---------- */
-  // The phone signs up for Web Push; Supabase keeps the times (reminder_settings) and a minute job sends them (supabase/functions/push).
+  /* ---------- reminders: a morning and an evening check-in, and up to three journal reminders ---------- */
+  // The phone signs up for Web Push; Supabase keeps the settings (reminder_settings.slots) and a minute job sends them (supabase/functions/push).
+  // Five slots, each with its own time and switch: the two check-ins ask one of Write's questions, the journal ones nudge you to write.
   var VAPID_PUBLIC = 'BLOeMXcLEJgEHxwCx_u-5PRLmJaXBSTZh6cdIhcrkej6BoH4Bh6khjAmDuecV50FqZrPGSRSbCaGsAKlTgYSiFs';
-  var DEFAULT_TIMES = ['09:00', '13:00', '20:30'];
+  var SLOT_IDS = ['morning', 'evening', 'journal-1', 'journal-2', 'journal-3'];
+  var JOURNAL_IDS = SLOT_IDS.slice(2);
+  var SLOT_DEFAULT = { morning: '07:30', evening: '21:00', 'journal-1': '10:00', 'journal-2': '13:00', 'journal-3': '16:00' };
+  var CHECKIN_INFO = { morning: { name: 'Morning check-in', icon: 'light_mode' }, evening: { name: 'Evening check-in', icon: 'bedtime' } };
   var REM_KEY = 'still2-reminders';
-  var REM = { row: null, user: null, busy: false, msg: '', fresh: null };
+  var REM = { row: null, user: null, busy: '', saving: 0, msg: '', fresh: '' };
   var remPainted = '', remChain = Promise.resolve();
   try { var remCache = JSON.parse(localStorage.getItem(REM_KEY) || 'null'); if (remCache && remCache.user) { REM.user = remCache.user; REM.row = remCache.row || null; } } catch (e) {}
   var BLOCKED_HELP = 'Notifications are blocked for Still. To fix it, long-press the Still icon, tap App info, then Notifications, and turn them on.';
   function pushOK() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
   function perm() { try { return window.Notification ? Notification.permission : 'unsupported'; } catch (e) { return 'unsupported'; } }
+  function phoneOK() { return pushOK() && perm() === 'granted'; }
   function myTz() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch (e) { return 'UTC'; } }
   function hm(t) { return String(t || '').slice(0, 5); }
   function toMin(t) { var p = hm(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
-  function fromMin(m) { return pad(Math.floor(m / 60) % 24) + ':' + pad(m % 60); }
   function myRow() { return SYNC.user && REM.user === SYNC.user.id ? REM.row : null; }
-  function curTimes() { var r = myRow(); return r ? (r.times || []).map(hm) : DEFAULT_TIMES.slice(); }
-  function remOn() { var r = myRow(); return !!(r && r.enabled && perm() === 'granted'); }
+  function slotName(id) { return CHECKIN_INFO[id] ? CHECKIN_INFO[id].name : 'Journal reminder'; }
+  // A row's five slots, with defaults filled in. A row saved by an older copy of the app (times, no slots) becomes journal reminders.
+  function slotsOf(row) {
+    var by = {};
+    if (row && Array.isArray(row.slots)) { row.slots.forEach(function (s) { if (s && SLOT_DEFAULT[s.id]) { by[s.id] = s; } }); }
+    else if (row && row.times && row.times.length) { row.times.map(hm).slice(0, 3).forEach(function (t, i) { by[JOURNAL_IDS[i]] = { at: t, on: !!row.enabled }; }); }
+    return SLOT_IDS.map(function (id) {
+      var s = by[id], at = s && /^\d\d:\d\d$/.test(hm(s.at)) ? hm(s.at) : SLOT_DEFAULT[id];
+      return { id: id, at: at, on: !!(s && s.on) };
+    });
+  }
+  function curSlots() { return slotsOf(myRow()); }
+  function anyOn(slots) { return slots.some(function (s) { return s.on; }); }
+  // On for this phone: something is switched on and this phone may show notifications.
+  function remOn() { return !!(myRow() && anyOn(curSlots()) && phoneOK()); }
   function remTimeLabel(t) { var d = new Date(2000, 0, 1, Math.floor(toMin(t) / 60), toMin(t) % 60); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return hm(t); } }
   function nextLabel(iso) {
     var d = new Date(iso); if (!iso || isNaN(d.getTime())) { return ''; }
     var diff = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400000);
     return (diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : 'on ' + WEEKDAYS[d.getDay()]) + ' at ' + remTimeLabel(pad(d.getHours()) + ':' + pad(d.getMinutes()));
+  }
+  // "The next one is the evening check-in, today at 9:00 PM." Which one it is: the switched-on slot at that clock time
+  // (a check-in wins a tie with a journal reminder, as in claim_due_reminders()).
+  function nextOf(row) {
+    if (!row || !row.next_at) { return ''; }
+    var d = new Date(row.next_at); if (isNaN(d.getTime())) { return ''; }
+    var t = pad(d.getHours()) + ':' + pad(d.getMinutes()), hit = slotsOf(row).filter(function (s) { return s.on && s.at === t; })[0];
+    var what = !hit ? '' : CHECKIN_INFO[hit.id] ? 'the ' + CHECKIN_INFO[hit.id].name.toLowerCase() : 'a journal reminder';
+    return 'The next one is ' + (what ? what + ', ' : '') + nextLabel(row.next_at);
   }
   function sentence(x) { return /[.!?]$/.test(x) ? x : x + '.'; }
   function keepRem() { try { localStorage.setItem(REM_KEY, JSON.stringify({ user: REM.user, row: REM.row })); } catch (e) {} }
@@ -572,22 +598,23 @@
       return sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint).then(function () { return sub.unsubscribe(); });
     }).catch(function () {});
   }
+  var REM_COLS = 'enabled,times,tz,next_at,slots';
   function loadRem() {
     if (!sb || !SYNC.user) { return Promise.resolve(null); }
     var id = SYNC.user.id;
-    return sb.from('reminder_settings').select('enabled,times,tz,next_at,checkins').maybeSingle().then(function (res) {
+    return sb.from('reminder_settings').select(REM_COLS).maybeSingle().then(function (res) {
       if (res.error) { throw res.error; }
       if (!SYNC.user || SYNC.user.id !== id) { return null; }
       REM.user = id; REM.row = res.data || null; keepRem(); paintRem();
       return REM.row;
     });
   }
-  // Saves the whole setting each time (enabled, times, time zone); the database works out the next reminder.
-  function saveRem(patch) {
-    var id = SYNC.user.id, base = myRow() || { enabled: false, times: [] };
-    var row = { user_id: id, enabled: patch.enabled != null ? patch.enabled : !!base.enabled, times: patch.times || (base.times || []).map(hm), tz: myTz(), checkins: patch.checkins != null ? patch.checkins : base.checkins !== false };
+  // Saves all five slots and the phone's time zone each time; the database works out the next reminder (and which one it is).
+  function saveRem(slots) {
+    var id = SYNC.user.id;
+    var row = { user_id: id, tz: myTz(), slots: (slots || curSlots()).map(function (s) { return { id: s.id, at: hm(s.at), on: !!s.on }; }) };
     var run = function () {
-      return sb.from('reminder_settings').upsert(row, { onConflict: 'user_id' }).select('enabled,times,tz,next_at,checkins').single().then(function (res) {
+      return sb.from('reminder_settings').upsert(row, { onConflict: 'user_id' }).select(REM_COLS).single().then(function (res) {
         if (res.error) { throw res.error; }
         if (SYNC.user && SYNC.user.id === id) { REM.user = id; REM.row = res.data; keepRem(); }
         return res.data;
@@ -597,72 +624,105 @@
     remChain = p.catch(function () {});
     return p;
   }
+  // Shows the change straight away, saves it, and puts things back if the save fails.
+  function setSlots(next) {
+    var prevRow = REM.row, prevUser = REM.user;
+    REM.user = SYNC.user.id;
+    REM.row = Object.assign({ enabled: false, times: [], tz: myTz() }, myRow() || {}, { slots: next, next_at: null });
+    REM.msg = ''; REM.saving++; paintRem();
+    return saveRem(next).then(function (row) { REM.saving--; paintRem(); return row; }, function (err) {
+      REM.saving--; REM.row = prevRow; REM.user = prevUser; remPainted = ''; REM.msg = errText(err); paintRem();
+      throw err;
+    });
+  }
+  // Journal reminders stay in time order, earliest first; each keeps its own switch.
+  function sortJournal(slots) {
+    var j = slots.slice(2).sort(function (a, b) { return toMin(a.at) - toMin(b.at); });
+    return slots.slice(0, 2).concat(j.map(function (s, i) { return Object.assign({}, s, { id: JOURNAL_IDS[i] }); }));
+  }
   // The Reminders row in Settings says whether they are on and when the next one comes.
   function paintBell() {
     var row = myRow(), on = remOn(), sub = $('s-remind-sub');
     $('s-remind').classList.toggle('on', on);
-    sub.textContent = !SYNC.user ? 'Sign in to get a gentle nudge a few times a day.' : on ? (row && row.next_at ? sentence('On. The next one is ' + nextLabel(row.next_at)) : 'On.') : 'Off';
+    sub.textContent = !SYNC.user ? 'Sign in for a morning and evening check-in, and nudges to write.' : on ? (row && row.next_at ? sentence('On. ' + nextOf(row)) : 'On.') : 'Off';
   }
-  function paintTimes(times) {
-    var key = times.join(',');
+  function slotHtml(s, signed) {
+    var info = CHECKIN_INFO[s.id], shown = s.on && phoneOK(), label = remTimeLabel(s.at), name = slotName(s.id);
+    return '<div class="rem-slot' + (info ? ' check' : '') + (shown ? '' : ' off') + (REM.fresh === s.id ? ' fresh' : '') + '" role="listitem" data-slot="' + s.id + '">' +
+      (info ? '<span class="rem-ico" aria-hidden="true"><span class="msr">' + iconSvg(info.icon) + '</span></span>' : '') +
+      '<span class="rem-when">' +
+        (info ? '<span class="rem-name" aria-hidden="true">' + esc(info.name) + '</span>' : '') +
+        '<span class="rem-label" aria-hidden="true">' + esc(label) + '</span>' +
+        '<input type="time" value="' + esc(s.at) + '" data-slot="' + s.id + '"' + (signed ? '' : ' disabled') + ' aria-label="' + esc(name + ' time, ' + label + '. Tap to change it.') + '">' +
+      '</span>' +
+      '<button type="button" class="rem-sw' + (REM.busy === s.id ? ' busy' : '') + '" role="switch" data-sw="' + s.id + '" aria-checked="' + (shown ? 'true' : 'false') + '" aria-label="' + esc(name + ' at ' + label) + '"' + (sb ? '' : ' disabled') + '>' +
+        '<span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span></button>' +
+    '</div>';
+  }
+  function paintSlots(slots, signed) {
+    var key = JSON.stringify([slots, signed, phoneOK(), REM.busy, REM.fresh]);
     if (key === remPainted) { return; }
     remPainted = key;
-    $('r-times').innerHTML = times.length ? times.map(function (t, i) {
-      return '<div class="rem-time' + (REM.fresh === t ? ' fresh' : '') + '" role="listitem"><span class="rem-label" aria-hidden="true">' + esc(remTimeLabel(t)) + '</span><input type="time" value="' + esc(t) + '" data-i="' + i + '" aria-label="Reminder at ' + esc(remTimeLabel(t)) + '. Tap to change."><button type="button" class="icon-btn" data-rm="' + i + '" aria-label="Remove the ' + esc(remTimeLabel(t)) + ' reminder"><span class="msr">' + iconSvg('close') + '</span></button></div>';
-    }).join('') : '<p class="rem-empty">No times yet. Add one below.</p>';
-    REM.fresh = null;
+    $('r-checks').innerHTML = slots.slice(0, 2).map(function (s) { return slotHtml(s, signed); }).join('');
+    $('r-journal').innerHTML = slots.slice(2).map(function (s) { return slotHtml(s, signed); }).join('');
+    REM.fresh = '';
   }
-  // Check-ins are on unless turned off
-  function checkinsOn() { var r = myRow(); return !r || r.checkins !== false; }
   function paintRem() {
     paintBell();
-    var signed = !!(sb && SYNC.user), ok = pushOK(), p = perm(), row = myRow(), on = remOn();
-    var times = signed ? curTimes() : DEFAULT_TIMES.slice();
-    var t = $('r-toggle');
-    t.setAttribute('aria-checked', on ? 'true' : 'false');
-    t.classList.toggle('busy', REM.busy);
-    t.disabled = !sb;
+    var signed = !!(sb && SYNC.user), p = perm(), row = myRow(), on = remOn();
+    var slots = signed ? curSlots() : slotsOf(null);
     var sub;
     if (!sb) { sub = 'Reminders are not available right now.'; }
     else if (!signed) { sub = "Reminders come from Still's server, so you need to be signed in."; }
-    else if (!ok) { sub = "This browser can't show notifications. Open Still from your home screen."; }
+    else if (!pushOK()) { sub = "This browser can't show notifications. Open Still from your home screen."; }
     else if (p === 'denied') { sub = 'Notifications are blocked for Still on this phone.'; }
-    else if (REM.busy) { sub = on ? 'Turning off…' : 'Turning on…'; }
-    else if (on) { sub = !times.length ? 'Add a time to get reminders.' : row && row.next_at ? sentence('The next one is ' + nextLabel(row.next_at)) : 'On.'; }
-    else { sub = 'A gentle nudge a few times a day.'; }
+    else if (REM.busy || REM.saving) { sub = 'Saving…'; }
+    else if (on) { sub = row && row.next_at ? sentence(nextOf(row)) : 'On.'; }
+    else { sub = 'Tap a time to change it, and a switch to turn that one on.'; }
     $('r-sub').textContent = sub;
     $('r-signin').hidden = signed || !sb;
-    $('r-block').hidden = !signed;
-    $('r-block').classList.toggle('off', !on);
-    $('r-note').hidden = !signed;
+    Array.prototype.forEach.call(document.querySelectorAll('#sheet-remind .rem-group'), function (g) { g.classList.toggle('locked', !signed); });
     $('r-test').hidden = !on;
-    $('r-checkins').hidden = !signed;
-    $('r-checkins').setAttribute('aria-checked', checkinsOn() ? 'true' : 'false');
-    $('r-add').hidden = times.length >= 12;
-    if (signed) { paintTimes(times); } else { remPainted = ''; }
+    paintSlots(slots, signed);
     $('r-msg').textContent = REM.msg || (signed && p === 'denied' ? BLOCKED_HELP : '');
   }
-  function setTimes(times) {
-    var seen = {}, clean = [];
-    times.map(hm).filter(function (t) { return /^\d\d:\d\d$/.test(t); }).sort().forEach(function (t) { if (!seen[t]) { seen[t] = 1; clean.push(t); } });
-    var prevRow = REM.row, prevUser = REM.user, base = myRow();
-    REM.user = SYNC.user.id;
-    REM.row = Object.assign({ enabled: false, tz: myTz(), next_at: null }, base || {}, { times: clean });
-    REM.msg = '';
-    paintRem();
-    return saveRem({ times: clean }).then(function () { paintRem(); }).catch(function (err) {
-      REM.row = prevRow; REM.user = prevUser; remPainted = ''; REM.msg = errText(err); paintRem();
+  function toggleSlot(id) {
+    if (REM.busy || !sb) { return; }
+    if (!SYNC.user) { REM.msg = 'Sign in first, then turn reminders on.'; paintRem(); return; }
+    var slots = curSlots(), s = slots.filter(function (x) { return x.id === id; })[0];
+    if (!s) { return; }
+    var name = slotName(id);
+    if (s.on && phoneOK()) {
+      s.on = false;
+      setSlots(slots).then(function () { toast(CHECKIN_INFO[id] ? name + ' is off.' : 'The ' + remTimeLabel(s.at) + ' journal reminder is off.'); }).catch(function () {});
+      return;
+    }
+    if (!pushOK()) { REM.msg = "This browser can't show notifications. Open Still from your home screen in Chrome."; paintRem(); return; }
+    if (perm() === 'denied') { REM.msg = BLOCKED_HELP; paintRem(); return; }
+    REM.busy = id; REM.msg = ''; paintRem();
+    var ask = perm() === 'granted' ? Promise.resolve('granted') : Promise.resolve(Notification.requestPermission());
+    ask.then(function (answer) {
+      if (answer !== 'granted') { var e = new Error(answer); e.still = answer; throw e; }
+      return savePushSub();
+    }).then(function () {
+      var now = curSlots(), at = '';
+      now.forEach(function (x) { if (x.id === id) { x.on = true; at = x.at; } });
+      REM.busy = '';
+      return setSlots(now).then(function () { toast((CHECKIN_INFO[id] ? name : 'Journal reminder') + ' is on, every day at ' + remTimeLabel(at) + '.'); });
+    }).catch(function (err) {
+      REM.busy = ''; remPainted = '';
+      REM.msg = err && err.still === 'denied' ? BLOCKED_HELP : err && err.still ? 'Still needs your permission to send notifications. Tap the switch again and choose Allow.' : errText(err);
+      paintRem();
     });
   }
-  function suggestTime(times) {
-    var mins = times.map(toMin);
-    var picks = [12, 15, 18, 10, 21, 8, 16, 19, 11, 14, 17, 20, 22, 7].map(function (h) { return h * 60; });
-    for (var i = 0; i < picks.length; i++) {
-      var far = mins.every(function (m) { return Math.abs(m - picks[i]) >= 60; });
-      if (far) { return fromMin(picks[i]); }
-    }
-    for (var j = 0; j < picks.length; j++) { if (mins.indexOf(picks[j]) < 0) { return fromMin(picks[j]); } }
-    return '12:30';
+  function setSlotTime(id, at) {
+    var slots = curSlots();
+    slots.forEach(function (s) { if (s.id === id) { s.at = hm(at); s.moved = true; } });
+    slots = sortJournal(slots);
+    var mark = slots.filter(function (s) { return s.moved; })[0];
+    REM.fresh = mark && mark.id !== id ? mark.id : '';
+    slots.forEach(function (s) { delete s.moved; });
+    setSlots(slots).catch(function () {});
   }
   function remUserChanged() {
     remPainted = ''; REM.msg = '';
@@ -671,9 +731,9 @@
     paintRem();
     loadRem().then(function (row) {
       // Each time the app opens signed in: keep this phone's sign-up fresh and follow the phone's time zone.
-      if (row && row.enabled && perm() === 'granted' && pushOK()) {
+      if (row && anyOn(slotsOf(row)) && phoneOK()) {
         savePushSub().catch(function () {});
-        if (row.tz !== myTz()) { saveRem({}).then(paintRem).catch(function () {}); }
+        if (row.tz !== myTz()) { saveRem(slotsOf(row)).then(paintRem).catch(function () {}); }
       }
     }).catch(function () { paintRem(); });
   }
@@ -687,64 +747,21 @@
     closeSheet('sheet-remind');
     setTimeout(function () { paintAccount(); openSheet('sheet-account', 'a-email'); }, 360);
   });
-  $('r-toggle').addEventListener('click', function () {
-    if (REM.busy || !sb) { return; }
-    if (!SYNC.user) { REM.msg = 'Sign in first, then turn reminders on.'; paintRem(); return; }
-    if (remOn()) {
-      REM.busy = true; REM.msg = ''; paintRem();
-      saveRem({ enabled: false }).then(function () { REM.busy = false; paintRem(); toast('Reminders are off.'); })
-        .catch(function (err) { REM.busy = false; REM.msg = errText(err); paintRem(); });
-      return;
-    }
-    if (!pushOK()) { REM.msg = "This browser can't show notifications. Open Still from your home screen in Chrome."; paintRem(); return; }
-    if (perm() === 'denied') { REM.msg = BLOCKED_HELP; paintRem(); return; }
-    REM.busy = true; REM.msg = ''; paintRem();
-    var ask = perm() === 'granted' ? Promise.resolve('granted') : Promise.resolve(Notification.requestPermission());
-    ask.then(function (answer) {
-      if (answer !== 'granted') { var e = new Error(answer); e.still = answer; throw e; }
-      return savePushSub();
-    }).then(function () {
-      var times = curTimes();
-      return saveRem({ enabled: true, times: times.length ? times : DEFAULT_TIMES.slice() });
-    }).then(function (row) {
-      REM.busy = false; remPainted = ''; paintRem();
-      toast(row && row.next_at ? sentence('Reminders are on. The next one is ' + nextLabel(row.next_at)) : 'Reminders are on.');
-    }).catch(function (err) {
-      REM.busy = false;
-      REM.msg = err && err.still === 'denied' ? BLOCKED_HELP : err && err.still ? 'Still needs your permission to send notifications. Tap the switch again and choose Allow.' : errText(err);
-      paintRem();
+  ['r-checks', 'r-journal'].forEach(function (listId) {
+    $(listId).addEventListener('click', function (e) {
+      var sw = e.target.closest('[data-sw]');
+      if (sw) { toggleSlot(sw.getAttribute('data-sw')); return; }
+      var inp = e.target.closest('input[type="time"]');
+      if (inp && !inp.disabled && inp.showPicker) { try { inp.showPicker(); } catch (err) {} }
     });
-  });
-  $('r-checkins').addEventListener('click', function () {
-    if (!SYNC.user) { return; }
-    var next = !checkinsOn(), prevRow = REM.row, prevUser = REM.user;
-    REM.user = SYNC.user.id;
-    REM.row = Object.assign({ enabled: false, times: [], tz: myTz(), next_at: null }, myRow() || prevRow || {}, { checkins: next });
-    REM.msg = ''; paintRem();
-    saveRem({ checkins: next }).then(function () { paintRem(); toast(next ? 'Check-in questions are on.' : 'Check-in questions are off.'); })
-      .catch(function (err) { REM.row = prevRow; REM.user = prevUser; REM.msg = errText(err); paintRem(); });
-  });
-  $('r-times').addEventListener('click', function (e) {
-    if (!SYNC.user) { return; }
-    var rm = e.target.closest('[data-rm]');
-    if (rm) { var times = curTimes(); times.splice(+rm.getAttribute('data-rm'), 1); setTimes(times); return; }
-    var inp = e.target.closest('input[type="time"]');
-    if (inp && inp.showPicker) { try { inp.showPicker(); } catch (err) {} }
-  });
-  $('r-times').addEventListener('change', function (e) {
-    var inp = e.target.closest('input[type="time"]');
-    if (!inp || !SYNC.user) { return; }
-    if (!inp.value) { remPainted = ''; paintRem(); return; }
-    var times = curTimes(); times[+inp.getAttribute('data-i')] = inp.value;
-    setTimes(times);
-  });
-  $('r-add').addEventListener('click', function () {
-    if (!SYNC.user) { return; }
-    var times = curTimes(), t = suggestTime(times);
-    REM.fresh = t;
-    setTimes(times.concat([t]));
-    var inp = $('r-times').querySelector('input[value="' + t + '"]');
-    if (inp) { try { inp.focus({ preventScroll: true }); if (inp.showPicker) { inp.showPicker(); } } catch (err) {} }
+    $(listId).addEventListener('change', function (e) {
+      var inp = e.target.closest('input[type="time"]');
+      if (!inp || !SYNC.user) { return; }
+      if (!/^\d\d:\d\d/.test(inp.value)) { remPainted = ''; paintRem(); return; }
+      var id = inp.getAttribute('data-slot'), was = (curSlots().filter(function (s) { return s.id === id; })[0] || {}).at;
+      if (hm(inp.value) === was) { return; }
+      setSlotTime(id, inp.value);
+    });
   });
   $('r-test').addEventListener('click', function () {
     if (!SYNC.user) { return; }
@@ -752,7 +769,7 @@
     savePushSub().then(function () { return sb.functions.invoke('push', { body: { mode: 'test' } }); }).then(function (res) {
       if (res.error) { throw res.error; }
       var d = res.data || {};
-      REM.msg = d.sent ? 'Sent. It should arrive in a few seconds.' : d.phones ? "It didn't go through. Turn reminders off and on again, then try again." : 'This phone is not signed up yet. Turn reminders off and on again.';
+      REM.msg = d.sent ? 'Sent. It should arrive in a few seconds.' : d.phones ? "It didn't go through. Turn a reminder off and on again, then try again." : 'This phone is not signed up yet. Turn a reminder off and on again.';
     }).catch(function (err) { REM.msg = errText(err); }).then(function () { $('r-test').disabled = false; paintRem(); });
   });
   paintBell();

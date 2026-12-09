@@ -431,25 +431,38 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .switch-row[aria-checked="true"] .switch-thumb { left: 2px; width: 24px; height: 24px; margin-top: -12px; transform: translateX(20px); background: var(--on-primary); }
 .switch-row.busy .switch-thumb { animation: thumbPulse 900ms ease-in-out infinite; }
 @keyframes thumbPulse { 50% { opacity: .45; } }
-.rem-block { display: flex; flex-direction: column; gap: 8px; transition: opacity 240ms ease; }
-.rem-block.off { opacity: .5; }
 .field-label { margin: 0 0 0 4px; font-size: 13px; color: var(--muted); }
-.rem-times { display: flex; flex-direction: column; border-radius: 22px; background: #15131F; overflow: hidden; }
-.rem-time { position: relative; display: flex; align-items: center; min-height: 60px; padding: 0 4px 0 20px; border-bottom: 1px solid #262337; }
-.rem-time:last-child { border-bottom: none; }
-.rem-label { flex: 1; min-width: 0; font: 400 26px/1 var(--serif); color: #F1ECFF; pointer-events: none; }
-.rem-time input { position: absolute; inset: 0 56px 0 0; width: calc(100% - 56px); height: 100%; margin: 0; padding: 0; border: none; background: transparent; color: transparent; font-size: 16px; color-scheme: dark; cursor: pointer; outline: none; opacity: 0; }
-.rem-time .icon-btn { position: relative; z-index: 1; }
-.rem-time input::-webkit-calendar-picker-indicator { display: none; }
-.rem-time input::-webkit-datetime-edit { padding: 0; }
-.rem-time input:focus-visible { outline: none; }
-.rem-time:focus-within { background: #1C1929; }
-.rem-time .icon-btn { margin-left: auto; color: var(--faint); }
-.rem-time.fresh { animation: timeIn 420ms var(--ease); }
+.rem-sub { margin: -6px 0 0; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.rem-group { display: flex; flex-direction: column; gap: 8px; transition: opacity 240ms ease; }
+.rem-group.locked { opacity: .5; }
+.rem-list { display: flex; flex-direction: column; border-radius: 22px; background: #15131F; overflow: hidden; }
+.rem-slot { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 6px 6px 6px 20px; border-bottom: 1px solid #262337; }
+.rem-slot:last-child { border-bottom: none; }
+.rem-slot.check { min-height: 78px; padding-left: 14px; }
+.rem-ico { width: 42px; height: 42px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 50%; background: #221F35; transition: color 240ms ease, background-color 240ms ease; }
+.rem-ico .msr { font-size: 22px; }
+.rem-slot[data-slot="morning"] .rem-ico { color: var(--gold); }
+.rem-slot[data-slot="evening"] .rem-ico { color: var(--primary); }
+.rem-slot.off .rem-ico { color: #6F6987; background: #1B1828; }
+.rem-when { position: relative; flex: 1; min-width: 0; min-height: 52px; display: flex; flex-direction: column; justify-content: center; gap: 4px; border-radius: 14px; cursor: pointer; }
+.rem-name { font-size: 14px; font-weight: 500; color: #DCD5F2; pointer-events: none; transition: color 240ms ease; }
+.rem-label { font: 400 26px/1 var(--serif); color: #F1ECFF; pointer-events: none; transition: color 240ms ease; }
+.rem-slot.off .rem-name { color: var(--faint); }
+.rem-slot.off .rem-label { color: #7D7795; }
+.rem-when input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: none; background: transparent; color: transparent; font-size: 16px; color-scheme: dark; cursor: pointer; outline: none; opacity: 0; }
+.rem-when input:disabled { cursor: default; }
+.rem-when input::-webkit-calendar-picker-indicator { display: none; }
+.rem-when input::-webkit-datetime-edit { padding: 0; }
+.rem-when input:focus-visible { outline: none; }
+.rem-when:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--primary); }
+.rem-sw { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 68px; height: 56px; padding: 0; border: none; border-radius: 16px; background: transparent; cursor: pointer; }
+.rem-sw:disabled { cursor: default; opacity: .6; }
+.rem-sw[aria-checked="true"] .switch { background: var(--primary); border-color: var(--primary); }
+.rem-sw[aria-checked="true"] .switch-thumb { left: 2px; width: 24px; height: 24px; margin-top: -12px; transform: translateX(20px); background: var(--on-primary); }
+.rem-sw.busy .switch-thumb { animation: thumbPulse 900ms ease-in-out infinite; }
+.rem-slot.fresh { animation: timeIn 420ms var(--ease); }
 @keyframes timeIn { from { opacity: 0; transform: translateY(-6px); } }
-.rem-empty { margin: 0; padding: 18px 20px; font-size: 14px; color: var(--faint); }
-.add-time { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 8px; }
-.add-time .msr { font-size: 20px; }
+.rem-note { margin: 0 4px; font-size: 13px; line-height: 1.4; color: var(--faint); }
 
 #toast { position: absolute; left: 50%; bottom: calc(var(--bottom) + 104px); transform: translate(-50%, 12px); width: max-content; max-width: calc(100% - 40px); display: flex; align-items: center; gap: 4px; padding: 12px 18px; border-radius: 14px; background: #2A2640; color: #F1ECFF; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity 220ms ease, transform 300ms var(--ease); z-index: 20; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }

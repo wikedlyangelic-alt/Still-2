@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=14">
+<link rel="stylesheet" href="app.css?v=15">
 <style>
 /* Loading screen: shown from the first paint, the eclipse only fades in if loading takes more than a moment. app.js removes it. */
 #boot { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: #0B0A13; transition: opacity 320ms ease; }
@@ -319,21 +319,18 @@
     <div class="scrim" data-close></div>
     <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="rem-title">
       <div class="sheet-head"><h2 id="rem-title">Reminders</h2><button type="button" class="icon-btn" data-close aria-label="Close"><span class="msr">close</span></button></div>
-      <button type="button" class="switch-row" id="r-toggle" role="switch" aria-checked="false" aria-describedby="r-sub">
-        <span class="switch-text"><span class="switch-label">Remind me to pause</span><span class="switch-sub" id="r-sub">A gentle nudge a few times a day.</span></span>
-        <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
-      </button>
-      <div class="rem-block" id="r-block">
-        <p class="field-label" id="r-times-label">Times</p>
-        <div class="rem-times" id="r-times" role="list" aria-labelledby="r-times-label"></div>
-        <button type="button" class="text-btn add-time" id="r-add"><span class="msr">add</span>Add a time</button>
-      </div>
-      <button type="button" class="switch-row" id="r-checkins" role="switch" aria-checked="true" aria-describedby="r-checkins-sub" hidden>
-        <span class="switch-text"><span class="switch-label">Ask check-in questions</span><span class="switch-sub" id="r-checkins-sub">Some reminders ask things like “Did anyone upset you so far today?” Tap one to answer it on Write.</span></span>
-        <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
-      </button>
-      <p class="muted small" id="r-note">If you wrote something in the 20 minutes before a reminder, Still skips that one.</p>
+      <p class="rem-sub" id="r-sub" role="status">Pick when Still checks in with you.</p>
       <button type="button" class="pill-btn wide tonal" id="r-signin" hidden>Sign in first</button>
+      <section class="rem-group" aria-labelledby="r-check-label">
+        <p class="field-label" id="r-check-label">Check-ins</p>
+        <div class="rem-list" id="r-checks" role="list" aria-labelledby="r-check-label"></div>
+        <p class="rem-note">Each one asks a question, like “What are you worried about right now?” in the morning or “Did anyone upset you so far today?” at night. Tap it to answer on Write.</p>
+      </section>
+      <section class="rem-group" aria-labelledby="r-journal-label">
+        <p class="field-label" id="r-journal-label">Journal reminders</p>
+        <div class="rem-list" id="r-journal" role="list" aria-labelledby="r-journal-label"></div>
+        <p class="rem-note">A gentle nudge to write a moment, up to three times a day. If you wrote something in the 20 minutes before one, Still skips it.</p>
+      </section>
       <button type="button" class="text-btn" id="r-test" hidden>Send me a test</button>
       <p class="msg" id="r-msg" role="status"></p>
     </div>
@@ -366,9 +363,9 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="icons.js?v=14"></script>
-<script src="eclipse.js?v=14"></script>
-<script src="vendor/supabase.js?v=14"></script>
-<script src="app.js?v=14"></script>
+<script src="icons.js?v=15"></script>
+<script src="eclipse.js?v=15"></script>
+<script src="vendor/supabase.js?v=15"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>
