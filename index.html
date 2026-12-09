@@ -13,26 +13,26 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=16">
+<link rel="stylesheet" href="app.css?v=17">
 <style>
-/* Opening eclipse: the dark screen paints first, then the eclipse (STILL_ECLIPSE.boot()) fades straight in with its sun racing
-   round the rim and its rays flickering. It shows on every open, for at least one lap of the sun; app.js fades it away. */
+/* Opening eclipse: the dark screen paints first, then the eclipse (STILL_ECLIPSE.boot()) fades straight in. The sun and the lit
+   edge of the rim turn once every 2s and the second layer of rays fades gently in and out. Only transform and opacity move,
+   each on its own layer, so the phone's graphics chip keeps it smooth while the app loads. app.js fades it away. */
 #boot { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background: #0B0A13; transition: opacity 360ms ease; }
 #boot.done { opacity: 0; pointer-events: none; }
-#boot .ecl-boot { width: 126px; height: 126px; opacity: 0; overflow: visible; animation: bootIn 380ms ease forwards; }
-#boot .e-rot { transform-box: view-box; transform-origin: 50% 50%; animation: bootSpin 1.3s linear infinite; }
-#boot .breathe { transform-box: view-box; transform-origin: 50% 50%; animation: bootBreathe 2s ease-in-out infinite; }
-#boot .fl { animation: bootFlick var(--fd) ease-in-out var(--fo) infinite; }
+#boot .ecl-boot { position: relative; width: 126px; height: 126px; opacity: 0; animation: bootIn 420ms ease-out forwards; }
+#boot .ecl-boot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+#boot .b-shim { opacity: .3; animation: bootShim 2.4s ease-in-out infinite alternate; will-change: opacity; }
+#boot .b-turn { position: absolute; inset: 0; animation: bootSpin 2s linear infinite; will-change: transform; }
 @keyframes bootIn { to { opacity: 1; } }
 @keyframes bootSpin { to { transform: rotate(360deg); } }
-@keyframes bootBreathe { 0%, 100% { opacity: .8; transform: scale(.97); } 50% { opacity: 1; transform: scale(1.03); } }
-@keyframes bootFlick { 0%, 100% { opacity: 1; } 50% { opacity: .4; } }
+@keyframes bootShim { to { opacity: 1; } }
 </style>
 <script>setTimeout(function () { var b = document.getElementById('boot'); if (b) { b.classList.add('done'); } }, 10000);</script>
 </head>
 <body>
 <div id="boot" role="status" aria-label="Opening Still"></div>
-<script src="eclipse.js?v=16"></script>
+<script src="eclipse.js?v=17"></script>
 <script>(function () { var b = document.getElementById('boot'); if (b && window.STILL_ECLIPSE) { b.innerHTML = window.STILL_ECLIPSE.boot(); } })();</script>
 <div id="app">
   <div id="stars" class="stars" aria-hidden="true"></div>
@@ -348,8 +348,8 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="icons.js?v=16"></script>
-<script src="vendor/supabase.js?v=16"></script>
-<script src="app.js?v=16"></script>
+<script src="icons.js?v=17"></script>
+<script src="vendor/supabase.js?v=17"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

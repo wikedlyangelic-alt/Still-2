@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 16; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 17; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -2418,7 +2418,7 @@
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
   $('a-version').textContent = 'Still 2 · version ' + VERSION;
-  // The app is ready: fade the opening eclipse away once its sun has made at least one lap (BOOT_MIN after the app was opened).
+  // The app is ready: fade the opening eclipse away, but never before BOOT_MIN after the app was opened, so it always shows.
   (function () {
     var boot = document.getElementById('boot');
     if (!boot) { return; }
