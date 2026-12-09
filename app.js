@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 17; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 18; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -2422,7 +2422,10 @@
   (function () {
     var boot = document.getElementById('boot');
     if (!boot) { return; }
-    var BOOT_MIN = 1300, since = window.performance && performance.now ? performance.now() : BOOT_MIN;
+    // Timed from when the opening eclipse started (index.html). After Android's launch screen it holds a little longer,
+    // so the hand-off (0.7s) finishes and the sun gets moving before the app fades in.
+    var B = window.STILL_BOOT || { at: 0, hand: false }, BOOT_MIN = B.hand ? 1400 : 1300;
+    var since = window.performance && performance.now ? performance.now() - B.at : BOOT_MIN;
     setTimeout(function () {
       boot.classList.add('done');
       setTimeout(function () { if (boot.parentNode) { boot.parentNode.removeChild(boot); } }, 420);
