@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 18; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 19; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -31,15 +31,16 @@
   var WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
-  function timeLabel(d) { try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); } }
+  function timeLabel(d) { try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
   function plural(n, one) { return n + ' ' + (n === 1 ? one : one + 's'); }
   function dayInfo(d, count, noun) {
     var today = startOfDay(new Date());
     var diff = Math.round((today - startOfDay(d)) / 86400000);
     var md = MONTHS[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() !== today.getFullYear() ? ', ' + d.getFullYear() : '');
-    var title = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : WEEKDAYS[d.getDay()];
-    var sub = (diff <= 1 ? WEEKDAYS[d.getDay()] + ', ' : '') + md + ' · ' + plural(count, noun);
-    return { num: d.getDate(), title: title, sub: sub, label: WEEKDAYS[d.getDay()] + ', ' + md + ' · ' + plural(count, noun) };
+    // the medallion carries the day's number, so the heading says only which day it was and the line under it the count;
+    // the full date shows once, in the line under the screen's title (version 19)
+    var title = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff < 7 ? WEEKDAYS[d.getDay()] : md;
+    return { num: d.getDate(), title: title, sub: plural(count, noun), label: WEEKDAYS[d.getDay()] + ', ' + md };
   }
 
   var toastTimer = null, toastAct = null;
@@ -310,10 +311,10 @@
   function paintCloud() {
     var sub = $('s-account-sub');
     if (!sub) { return; }
-    if (!SYNC.user) { sub.textContent = LOCAL ? 'Not signed in. Your journal stays on this phone.' : 'Not signed in. Sign in to back up your journal.'; return; }
+    if (!SYNC.user) { sub.textContent = LOCAL ? 'Not signed in · on this phone only' : 'Not signed in'; return; }
     var who = SYNC.user.email || 'Signed in';
     if (DEMO) { sub.textContent = who + ' · backup paused for demo mode'; return; }
-    if (LOCAL) { sub.textContent = who + ' · journal kept on this phone only'; return; }
+    if (LOCAL) { sub.textContent = who + ' · on this phone only'; return; }
     sub.textContent = who + ' · ' + (SYNC.state === 'busy' ? 'backing up now' : SYNC.state === 'error' ? 'backup will retry' : SYNC.last ? 'backed up ' + ago(SYNC.last) : 'not backed up yet');
   }
   function paintAccount() {
@@ -418,7 +419,7 @@
     var row = $('a-demo'); if (!row) { return; }
     row.hidden = !demoAllowed();
     row.setAttribute('aria-checked', DEMO ? 'true' : 'false');
-    $('a-demo-sub').textContent = DEMO ? 'On. Anything written now is thrown away when you turn it off. Backup is paused.' : 'Two weeks of sample entries for showing Still to people. Your own entries are put away, not deleted.';
+    $('a-demo-sub').textContent = DEMO ? 'On · anything written now is thrown away' : 'Sample entries for showing Still';
     $('w-clock').classList.toggle('demo', DEMO);
   }
   function setDemo(on) {
@@ -555,6 +556,13 @@
     var what = !hit ? '' : CHECKIN_INFO[hit.id] ? 'the ' + CHECKIN_INFO[hit.id].name.toLowerCase() : 'a journal reminder';
     return 'The next one is ' + (what ? what + ', ' : '') + nextLabel(row.next_at);
   }
+  // the short form for the Settings row: "evening check-in, today at 9:00 PM"
+  function nextShort(row) {
+    var d = new Date(row.next_at); if (isNaN(d.getTime())) { return ''; }
+    var t = pad(d.getHours()) + ':' + pad(d.getMinutes()), hit = slotsOf(row).filter(function (s) { return s.on && s.at === t; })[0];
+    var what = !hit ? '' : CHECKIN_INFO[hit.id] ? CHECKIN_INFO[hit.id].name.toLowerCase() : 'journal reminder';
+    return (what ? what + ', ' : 'next ') + nextLabel(row.next_at);
+  }
   function sentence(x) { return /[.!?]$/.test(x) ? x : x + '.'; }
   function keepRem() { try { localStorage.setItem(REM_KEY, JSON.stringify({ user: REM.user, row: REM.row })); } catch (e) {} }
   function b64u(str) {
@@ -644,7 +652,7 @@
   function paintBell() {
     var row = myRow(), on = remOn(), sub = $('s-remind-sub');
     $('s-remind').classList.toggle('on', on);
-    sub.textContent = !SYNC.user ? 'Sign in for a morning and evening check-in, and nudges to write.' : on ? (row && row.next_at ? sentence('On. ' + nextOf(row)) : 'On.') : 'Off';
+    sub.textContent = !SYNC.user ? 'Sign in to set up' : on ? (row && row.next_at ? 'On · ' + nextShort(row) : 'On') : 'Off';
   }
   function slotHtml(s, signed) {
     var info = CHECKIN_INFO[s.id], shown = s.on && phoneOK(), label = remTimeLabel(s.at), name = slotName(s.id);
@@ -1009,21 +1017,21 @@
   }
 
   // Write
-  function clockLabel(d) { try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds()); } }
+  function clockLabel(d) { return timeLabel(d); }
   function renderWrite() {
     var now = new Date();
     $('w-date').textContent = WEEKDAYS[now.getDay()] + ', ' + now.getDate() + ' ' + MONTHS[now.getMonth()];
     $('w-clock').textContent = clockLabel(now);
   }
-  // the clock under the date ticks every second while Write is open
+  // the clock under the date shows hours and minutes and updates on the minute while Write is open
   var clockTimer = null;
   function runClock() {
     clearTimeout(clockTimer);
     if (current !== 'write' || document.visibilityState === 'hidden') { return; }
     var now = new Date();
     $('w-clock').textContent = clockLabel(now);
-    if (now.getHours() === 0 && now.getMinutes() === 0 && now.getSeconds() === 0) { renderWrite(); }
-    clockTimer = setTimeout(runClock, 1000 - now.getMilliseconds() + 5);
+    if (now.getHours() === 0 && now.getMinutes() === 0) { renderWrite(); }
+    clockTimer = setTimeout(runClock, (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 20);
   }
   document.addEventListener('visibilitychange', runClock);
 
@@ -1800,12 +1808,14 @@
     live(DB.moments).forEach(function (m) { if (new Date(m.at) >= since) { c.gratitude++; bump('gratitude', m.at, 'good'); } });
     live(DB.mind).forEach(function (m) { if (new Date(m.at) >= since && c[m.kind] != null) { c[m.kind]++; bump(m.kind, m.at, m.kind === 'others' ? 'good' : 'hard'); } });
     var rows = [['Gratitude', c.gratitude, '#EEC56C'], ['Thinking of others', c.others, '#7DDBA8']].concat(HARD.filter(function (k) { return k !== 'angry' || c.angry; }).map(function (k) { return [KINDS[k].label, c[k], KINDS[k].color]; }));
+    var none = rows.filter(function (r) { return !r[1]; }).map(function (r) { return r[0]; });
+    rows = rows.filter(function (r) { return r[1]; });
     var max = Math.max.apply(null, rows.map(function (r) { return r[1]; }).concat([1]));
     var logged = Object.keys(days), won = logged.filter(function (k) { return days[k].good > days[k].hard; }).length;
     var html = '<section class="card"><h2>Days the future won</h2><p>' + (logged.length ? 'You chose the future more than you repeated the past on ' + won + ' of the ' + plural(logged.length, 'day') + ' you logged something this week.' : 'Log a few moments and this fills in.') + '</p></section>';
     html += '<section class="card"><h2>What you logged</h2>' + rows.map(function (r) {
       return '<div class="stat" style="--c:' + r[2] + '"><div class="stat-top"><span>' + esc(r[0]) + '</span><span>' + plural(r[1], 'time') + '</span></div><div class="stat-bar"><i style="width:' + Math.round(r[1] / max * 100) + '%"></i></div></div>';
-    }).join('') + '</section>';
+    }).join('') + (!rows.length ? '<p>Nothing logged in the last seven days.</p>' : none.length ? '<p class="stat-none">None this week: ' + esc(none.join(', ')) + '</p>' : '') + '</section>';
     html += '<section class="card"><span class="tag">Coming in the next build</span><h2>Talk it through</h2><p>A counsellor that reads what keeps showing up in your entries and helps you work through it. It will listen and reflect back; it will not replace a therapist.</p></section>';
     $('p-body').innerHTML = html;
   }
@@ -2080,11 +2090,11 @@
     if (!$('s-local')) { return; }
     $('s-local').setAttribute('aria-checked', LOCAL ? 'true' : 'false');
     $('s-local').disabled = DEMO;
-    $('s-local-sub').textContent = DEMO ? 'Turn off demo mode to change this.' : LOCAL ? 'On. Nothing you write leaves this phone. Save a copy now and then: if this phone is lost or reset, the journal goes with it.' : SYNC.user ? 'Off. Your journal is backed up to your account, so it is safe if you lose this phone.' : 'Off. Sign in to back up your journal, or turn this on to keep it here for good.';
+    $('s-local-sub').textContent = DEMO ? 'Paused for demo mode' : LOCAL ? 'On · save a copy now and then' : SYNC.user ? 'Off · backed up to your account' : 'Off';
     $('s-wipe').hidden = !(LOCAL && SYNC.user && sb && !DEMO);
     var n = live(DB.moments).length + live(DB.mind).length, last = null;
     try { var li = localStorage.getItem(EXPORT_KEY); if (li) { last = new Date(li); } } catch (e) {}
-    $('s-export-sub').textContent = 'A file with all ' + entryCount(n) + (DB.reflections.length ? ' and your reflections' : '') + '. ' + (last ? 'Last saved ' + ago(last) + '.' : 'Not saved yet.');
+    $('s-export-sub').textContent = entryCount(n) + ' · ' + (last ? 'saved ' + ago(last) : 'not saved yet');
   }
   var confirmRun = null;
   function confirmSheet(o) {
