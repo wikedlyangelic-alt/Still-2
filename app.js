@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 19; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 20; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -862,6 +862,18 @@
     el.addEventListener('click', function () { closeSheet(el.closest('.sheet').id); });
   });
 
+  /* ---------- motion (version 20) ---------- */
+  // Transitions run with the Web Animations API on transform and opacity only, so the phone's graphics chip
+  // moves them. Each one is skipped when the phone asks for reduced motion.
+  var EASE = 'cubic-bezier(.2, 0, 0, 1)';
+  function canMove(el) { return !reduceMotion && el && typeof el.animate === 'function'; }
+  function move(el, frames, o) {
+    if (!canMove(el)) { return null; }
+    try { return el.animate(frames, Object.assign({ duration: 420, easing: EASE, fill: 'backwards' }, o || {})); } catch (e) { return null; }
+  }
+  // a block rises a little and fades in
+  function rise(el, delay, dist) { return move(el, [{ opacity: 0, transform: 'translateY(' + (dist || 12) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 440, delay: delay || 0 }); }
+
   /* ---------- stars ---------- */
   function sprinkle(el, n, seed) {
     var s = seed, html = '';
@@ -953,6 +965,34 @@
       this.headEl.style.opacity = nodes.length > 1 && litY > this.first && litY < this.last ? '1' : '0';
     }
     if (this.current) { this.current.textContent = label; }
+  };
+  // Opening the screen: a comet of light runs down the line; each star flashes as it passes and its entry rises in.
+  // Only what is on screen takes part. The usual light (one lit star at the top) is in place underneath when it ends.
+  Timeline.prototype.intro = function (delay) {
+    if (!canMove(this.tl) || !this.svg) { return; }
+    var top = this.scroll.scrollTop, bottom = top + this.scroll.clientHeight;
+    var nodes = this.nodes.filter(function (n) { return n.y > top - 30 && n.y < bottom + 10; });
+    if (!nodes.length) { return; }
+    var y0 = nodes[0].y, span = Math.max(1, nodes[nodes.length - 1].y - y0), T = Math.min(900, 280 + span * 1.2);
+    move(this.svg, [{ opacity: 0 }, { opacity: 1 }], { duration: 520, delay: delay, easing: 'ease' });
+    if (nodes.length > 1) {
+      var comet = document.createElement('span');
+      comet.className = 'tl-comet';
+      this.tl.appendChild(comet);
+      var path = nodes.map(function (n) { return { transform: 'translate(' + (n.x - 6) + 'px,' + (n.y - 6) + 'px)', offset: (n.y - y0) / span }; });
+      var run = move(comet, path, { duration: T, delay: delay, easing: 'linear', fill: 'both' });
+      move(comet, [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.86 }, { opacity: 0 }], { duration: T, delay: delay, easing: 'linear', fill: 'both' });
+      if (run) { run.onfinish = run.oncancel = function () { comet.remove(); }; } else { comet.remove(); }
+      if (this.headEl) { move(this.headEl, [{ opacity: 0 }, { opacity: 0 }], { duration: delay + T, fill: 'none' }); }
+    }
+    nodes.forEach(function (n) {
+      var at = delay + (n.y - y0) / span * T;
+      rise(n.el, Math.max(0, at - 70), 8);
+      var dot = n.el.querySelector(n.day ? '.tl-medal' : '.tl-dot');
+      if (n.day) { move(dot, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.08)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, delay: at }); return; }
+      move(dot, [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(2.2)', opacity: 1, offset: 0.4 }, { transform: 'scale(1)', opacity: 1 }], { duration: 560, delay: at });
+      move(dot, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.5)', offset: 0.35 }, { opacity: 0, transform: 'scale(2.4)' }], { duration: 760, delay: at, pseudoElement: '::after', fill: 'none' });
+    });
   };
   // Stars sit left and right of the line in turn, so the line zigzags. The id keeps each star where it was.
   function zigX(j, id) {
@@ -1088,14 +1128,25 @@
     var ask = $('w-ask'), q = question(k);
     var paintQ = function () { ask.textContent = q; ask.classList.toggle('long', q.length > 28); };
     if (changed && !quiet && !reduceMotion) {
-      ask.classList.add('swap');
-      setTimeout(function () { paintQ(); ask.classList.remove('swap'); }, 160);
+      // the old question lifts away, the new one slides up into its place, and the kind's colour spreads from the wheel
+      ask.classList.add('out');
+      setTimeout(function () { paintQ(); ask.classList.remove('out'); ask.classList.add('in'); void ask.offsetWidth; ask.classList.remove('in'); }, 150);
+      spreadColour(K.color);
     } else { paintQ(); }
     $('bf0').setAttribute('stop-color', k === 'gratitude' ? '#FFF4D6' : hexMix(K.color, '#FFFFFF', 0.72));
     $('bf1').setAttribute('stop-color', k === 'gratitude' ? '#F2CF7E' : K.color);
     $('bf2').setAttribute('stop-color', k === 'gratitude' ? '#C9A0E8' : hexMix(K.color, '#9D90E6', 0.55));
     $('w-glow').style.background = 'radial-gradient(circle, ' + hexMix(K.color, '#100E1B', 0.1) + '8C, rgba(157, 144, 230, .25) 55%, transparent 72%)';
     if (changed && !quiet) { try { if (navigator.vibrate) { navigator.vibrate(10); } } catch (e) {} }
+  }
+  function spreadColour(c) {
+    var w = $('w-wash'), page = $('page-write');
+    if (!canMove(w) || current !== 'write') { return; }
+    var kr = kwEl.getBoundingClientRect(), pr = page.getBoundingClientRect();
+    w.style.top = (kr.top + kr.height / 2 - pr.top) + 'px';
+    w.style.background = 'radial-gradient(circle, ' + c + '80 0%, ' + c + '38 40%, transparent 70%)';
+    w.getAnimations().forEach(function (a) { a.cancel(); });
+    move(w, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(2.8)', offset: 0.32 }, { opacity: 0, transform: 'scale(8)' }], { duration: 1100, fill: 'none' });
   }
   kwEl.addEventListener('scroll', function () {
     if (!kwTick) { kwTick = true; requestAnimationFrame(function () { kwTick = false; paintKindWheel(); }); }
@@ -1947,9 +1998,45 @@
     }
     // done: the night is closed
     var saved = Object.keys(RV.saved).length, cc = dayCounts(day);
-    body.innerHTML = '<div class="rv-closed"><span class="rv-moon" aria-hidden="true">' + iconSvg('bedtime') + '</span><h2>Day closed.</h2>' + balanceBlock(cc.future, cc.past) +
+    body.innerHTML = '<div class="rv-closed"><span class="rv-moon" aria-hidden="true">' + iconSvg('bedtime') + '</span><h2>Day closed.</h2>' + nightWeek(day) + balanceBlock(cc.future, cc.past) +
       '<p>' + (saved ? 'You sat with ' + (saved === 1 ? 'one moment' : saved + ' moments') + '. Your answers and this balance are saved in your log.' : 'No answers this time, and that is fine. The balance is saved in your log.') + '</p><p class="rv-night">Sleep well.</p></div>' +
       '<div class="rv-foot two"><button type="button" class="pill-btn tonal" id="rv-tolog">See the log</button><button type="button" class="pill-btn" id="rv-finish">Done</button></div>';
+    if (RV.fold) { RV.fold = false; foldNight(); }
+  }
+  // The week as seven stars on the closed screen, the same as the streak on the open eclipse; tonight's star (the day
+  // just closed) gets its ring when the balance folds into it.
+  function nightWeek(day) {
+    var s = streakInfo(), back = Math.round((s.today - startOfDay(day)) / 86400000), svg = '';
+    if (back < 0 || back > 6) { return ''; }
+    var states = weekStates(s);
+    svg += '<path d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
+    states.forEach(function (st, j) {
+      var x = WEEK_PTS[j][0], y = WEEK_PTS[j][1], tonight = j === 6 - back;
+      var star = st === 'lit' || st === 'today' || tonight ? '<circle cx="' + x + '" cy="' + y + '" r="' + (tonight ? 4 : 2.6) + '" fill="' + (tonight ? '#FFF1CC' : '#EEC56C') + '"/>' :
+        st === 'rest' ? '<circle cx="' + x + '" cy="' + y + '" r="3" fill="none" stroke="#C9C4D8" stroke-width="1.2"/>' :
+        st === 'miss' ? '<circle cx="' + x + '" cy="' + y + '" r="2" fill="#3A3552"/>' :
+        '<circle cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#EEC56C" stroke-width="1.2" stroke-dasharray="2 2"/>';
+      if (tonight) { star = '<g class="rv-tonight"><circle cx="' + x + '" cy="' + y + '" r="8" fill="#F6D58A" opacity=".25"/>' + star + '<circle class="rv-ring" cx="' + x + '" cy="' + y + '" r="6.6" fill="none" stroke="#F6D58A" stroke-width="1"/></g>'; }
+      svg += star;
+    });
+    return '<svg class="rv-week st-week" width="132" height="30" viewBox="0 0 132 30" role="img" aria-label="Tonight’s star on your week is closed">' + svg + '</svg>';
+  }
+  // The day's balance bar folds into a point of light that rises into tonight's star, and the star takes its ring
+  function foldNight() {
+    var wrap = $('rv-body').querySelector('.rv-closed'), bar = wrap && wrap.querySelector('.bal-bar'), star = wrap && wrap.querySelector('.rv-tonight');
+    if (!bar || !star || !canMove(bar)) { return; }
+    var ring = star.querySelector('.rv-ring'), wr = wrap.getBoundingClientRect(), b = bar.getBoundingClientRect(), t = star.getBoundingClientRect();
+    move(ring, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 0, transform: 'scale(.4)' }], { duration: 1500, fill: 'none' });
+    move(bar, [{ transform: 'scaleX(1)', opacity: 1 }, { transform: 'scaleX(0)', opacity: 0 }], { duration: 460, delay: 650, fill: 'forwards' });
+    var dot = document.createElement('span');
+    dot.className = 'rv-spark';
+    dot.style.left = (b.left - wr.left + b.width / 2 - 5) + 'px'; dot.style.top = (b.top - wr.top + b.height / 2 - 5) + 'px';
+    wrap.appendChild(dot);
+    var dx = (t.left + t.width / 2) - (b.left + b.width / 2), dy = (t.top + t.height / 2) - (b.top + b.height / 2);
+    var fly = move(dot, [{ opacity: 0, transform: 'none' }, { opacity: 1, transform: 'none', offset: 0.15 }, { opacity: 1, transform: 'translate(' + (dx * 0.55).toFixed(0) + 'px,' + (dy * 0.7).toFixed(0) + 'px) scale(.9)', offset: 0.6 }, { opacity: 0, transform: 'translate(' + dx.toFixed(0) + 'px,' + dy.toFixed(0) + 'px) scale(.6)' }], { duration: 760, delay: 860, easing: 'cubic-bezier(.45, 0, .25, 1)', fill: 'both' });
+    if (fly) { fly.onfinish = fly.oncancel = function () { dot.remove(); }; }
+    move(star, [{ transform: 'scale(1)' }, { transform: 'scale(1.9)', offset: 0.45 }, { transform: 'scale(1)' }], { duration: 620, delay: 1520, fill: 'none' });
+    move(ring, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 520, delay: 1500, fill: 'none' });
   }
   function renderLog() {
     var body = $('rv-body'), nights = {}, keys;
@@ -1984,7 +2071,7 @@
     if (save && text) { saveReflection(e, text); RV.saved[e.id] = true; }
     delete RV.drafts[e.id];
     RV.i++;
-    if (RV.i >= RV.queue.length) { RV.step = 'done'; RV.review = closeDay(RV.day); }
+    if (RV.i >= RV.queue.length) { RV.step = 'done'; RV.review = closeDay(RV.day); RV.fold = true; }
     renderReview();
     $('rv-body').scrollTop = 0;
     var nt = $('rv-text'); if (nt && !reduceMotion) { setTimeout(function () { try { nt.focus({ preventScroll: true }); } catch (err) {} }, 60); }
@@ -2014,12 +2101,21 @@
     }
     var id2 = e.target.closest('button') && e.target.closest('button').id;
     if (id2 === 'rv-start') {
+      if (RV.gathering) { return; }
       RV.queue = dayEntries(RV.day).filter(function (x) { return RV.picked[x.id]; });
       if (!RV.queue.length) { return; }
       RV.i = 0; RV.step = 'step'; RV.saved = {};
       RV.review = closeDay(RV.day);
-      renderReview();
-      var t = $('rv-text'); if (t) { setTimeout(function () { try { t.focus({ preventScroll: true }); } catch (err) {} }, 80); }
+      var begin = function () {
+        RV.gathering = false;
+        if (current !== 'review' || RV.step !== 'step') { return; }
+        renderReview();
+        $('rv-body').scrollTop = 0;
+        var st = $('rv-body').querySelector('.rv-step');
+        if (st) { Array.prototype.forEach.call(st.children, function (el, i) { if (i > 1) { rise(el, 40 + (i - 2) * 60, 12); } }); }
+        var t = $('rv-text'); if (t) { setTimeout(function () { try { t.focus({ preventScroll: true }); } catch (err) {} }, 80); }
+      };
+      if (gather()) { RV.gathering = true; setTimeout(begin, 520); } else { begin(); }
     } else if (id2 === 'rv-next') { reviewNext(true); }
     else if (id2 === 'rv-skip') { reviewNext(false); }
     else if (id2 === 'rv-prev') { keepDraft(); RV.i = Math.max(0, RV.i - 1); renderReview(); }
@@ -2029,6 +2125,22 @@
       renderReview(); $('rv-body').scrollTop = 0;
     }
   });
+  // "Reflect on 2": the moments you picked slide up and stack where the first question's moment will sit; the rest fade
+  function gather() {
+    var body = $('rv-body');
+    if (!canMove(body)) { return false; }
+    var br = body.getBoundingClientRect(), target = br.top + 68, picked = [], others = [];
+    Array.prototype.forEach.call(body.querySelectorAll('.rv-item'), function (el) { (el.getAttribute('aria-pressed') === 'true' ? picked : others).push(el); });
+    if (!picked.length) { return false; }
+    body.querySelectorAll('.bal, .rv-lead, .rv-foot').forEach(function (el) { others.push(el); });
+    others.forEach(function (el) { move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards', easing: 'ease' }); });
+    picked.forEach(function (el, j) {
+      var dy = target - el.getBoundingClientRect().top + j * 7;
+      el.style.position = 'relative'; el.style.zIndex = String(10 - Math.min(j, 9));
+      move(el, [{ transform: 'none' }, { transform: 'translateY(' + dy.toFixed(0) + 'px) scale(' + (1 - Math.min(j, 4) * 0.03).toFixed(2) + ')', opacity: j ? 0.55 : 1 }], { duration: 480, delay: 120, fill: 'forwards' });
+    });
+    return true;
+  }
   $('rv-body').addEventListener('input', function (e) { if (e.target.id === 'rv-text') { fitReviewText(); keepDraft(); } });
 
   /* ---------- Streak, on the open eclipse ---------- */
@@ -2050,13 +2162,17 @@
     return { count: count, todayLit: todayLit, has: has, restDays: restDays, today: today };
   }
   var WEEK_PTS = [[6, 18], [25, 10], [44, 20], [63, 9], [82, 19], [101, 11], [124, 15]];
-  function paintStreak() {
-    var s = streakInfo(), svg = '', states = [], restUsed = -1;
+  function weekStates(s) {
+    var states = [];
     for (var j = 0; j < 7; j++) {
       var i = 6 - j, k = dayKey(new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - i));
       states.push(i === 0 ? (s.todayLit ? 'today' : 'todo') : s.has[k] ? 'lit' : s.restDays[i] ? 'rest' : 'miss');
-      if (i > 0 && s.restDays[i]) { restUsed = i; }
     }
+    return states;
+  }
+  function paintStreak() {
+    var s = streakInfo(), svg = '', states = weekStates(s), restUsed = -1;
+    for (var i = 1; i < 7; i++) { if (s.restDays[i]) { restUsed = i; } }
     svg += '<path d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
     var closed = !!reviewFor(dayKey(s.today));
     states.forEach(function (st, j) {
@@ -2254,6 +2370,7 @@
     paintOrbLabels();
     runClock();
     if (id === 'write') { placeKindWheel(); }
+    if (id === 'gratitude' || id === 'mind') { (id === 'gratitude' ? gTL : mTL).intro(app.classList.contains('via-orb') ? 760 : 80); }
   }
   // Moving between screens from a button inside a screen
   function go(id) {
@@ -2342,10 +2459,15 @@
     if (top === navBack) { popLayer(); } else { settle(current); }
   }
   // Tapping a moon (or the gear): go to that screen; the eclipse's back step goes with it
+  // The moon you tap grows into the screen with its lit face, then the screen's title rises out of where the moon was
+  // and the rest of the screen follows (version 20).
   function leaveNavTo(id, fromEl) {
+    var r = null;
     if (fromEl) {
-      var r = fromEl.getBoundingClientRect(), ar = app.getBoundingClientRect(), grow = $('grow');
+      r = fromEl.getBoundingClientRect();
+      var ar = app.getBoundingClientRect(), grow = $('grow');
       grow.style.left = (r.left - ar.left + r.width / 2 - 32) + 'px'; grow.style.top = (r.top - ar.top + r.height / 2 - 32) + 'px';
+      grow.style.setProperty('--moon', fromEl.classList.contains('moon') && fromEl.style.background ? fromEl.style.background : 'none');
       grow.classList.remove('go'); void grow.offsetWidth; grow.classList.add('go');
       app.classList.add('via-orb');
       setTimeout(function () { app.classList.remove('via-orb'); }, 950);
@@ -2353,6 +2475,23 @@
     show(id);
     shutNav();
     settle(id);
+    if (r) { arriveFrom(id, r); }
+  }
+  function arriveFrom(id, r) {
+    var page = $('page-' + id);
+    if (!page || !canMove(page)) { return; }
+    var head = page.querySelector('.pagehead .title') || page.querySelector('.topbar .when');
+    if (head) {
+      var h = head.getBoundingClientRect();
+      var dx = r.left + r.width / 2 - (h.left + h.width / 2), dy = r.top + r.height / 2 - (h.top + h.height / 2);
+      move(head, [{ opacity: 0, transform: 'translate(' + dx.toFixed(0) + 'px,' + dy.toFixed(0) + 'px) scale(.42)' }, { opacity: 1, transform: 'translate(' + (dx * 0.5).toFixed(0) + 'px,' + (dy * 0.5).toFixed(0) + 'px) scale(.71)', offset: 0.3 }, { opacity: 1, transform: 'none' }], { duration: 760, delay: 330 });
+    }
+    var sub = page.querySelector('.pagehead > p');
+    if (sub) { rise(sub, 760, 8); }
+    Array.prototype.forEach.call(page.children, function (el, i) {
+      if (el.classList.contains('pagehead') || el.classList.contains('topbar') || el.classList.contains('scroller') || el.classList.contains('listen') || el.classList.contains('w-wash')) { return; }
+      rise(el, 720 + i * 50, 18);
+    });
   }
   ecl.addEventListener('click', function () { if (navOpen) { closeNav(); } else { openNav(); } });
   orbsEl.addEventListener('click', function (e) {
