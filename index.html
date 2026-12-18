@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=27">
+<link rel="stylesheet" href="app.css?v=28">
 <style>
 /* Opening eclipse. The dark screen paints first, then the eclipse (STILL_ECLIPSE.boot()) fades in, with the sun and the lit
    edge of the rim turning once every 2s and the second layer of rays fading gently in and out. Only transform and opacity move,
@@ -62,7 +62,7 @@
   if (hand) { document.getElementById('boot').classList.add('hand'); }
 })();
 </script>
-<script src="eclipse.js?v=27"></script>
+<script src="eclipse.js?v=28"></script>
 <script>(function () {
   var b = document.getElementById('boot'), stage = b && b.querySelector('.b-stage');
   if (!stage || !window.STILL_ECLIPSE) { return; }
@@ -79,6 +79,7 @@
     </defs>
   </svg>
   <div id="stars" class="stars" aria-hidden="true"></div>
+  <span class="shoot" id="sky-shoot" aria-hidden="true"></span>
 
   <main id="pages">
 
@@ -324,18 +325,24 @@
       <div class="sh-top">
         <div class="sh-preview" id="sh-preview"><canvas id="sh-canvas" width="1080" height="1920" role="img" aria-label="Preview of what you will share"></canvas></div>
         <div class="sh-side">
-          <p class="field-label" id="sh-corner-label">Pick a corner</p>
+          <p class="field-label" id="sh-corner-label">Where the words go</p>
           <div class="sh-corners" id="sh-corners" role="radiogroup" aria-labelledby="sh-corner-label">
-            <button type="button" class="sh-corner" role="radio" data-c="tl" aria-label="Top left"><i></i></button>
-            <button type="button" class="sh-corner" role="radio" data-c="tr" aria-label="Top right"><i></i></button>
-            <button type="button" class="sh-corner" role="radio" data-c="bl" aria-label="Bottom left"><i></i></button>
-            <button type="button" class="sh-corner" role="radio" data-c="br" aria-label="Bottom right"><i></i></button>
+            <button type="button" class="sh-spot" role="radio" data-c="tl" aria-label="Top left"><i></i></button>
+            <button type="button" class="sh-spot" role="radio" data-c="tr" aria-label="Top right"><i></i></button>
+            <button type="button" class="sh-spot" role="radio" data-c="c" aria-label="In the middle, with a line of light"><i></i></button>
+            <button type="button" class="sh-spot" role="radio" data-c="bl" aria-label="Bottom left"><i></i></button>
+            <button type="button" class="sh-spot" role="radio" data-c="br" aria-label="Bottom right"><i></i></button>
           </div>
-          <p class="sh-hint">The words sit in that corner, with the star line along both edges.</p>
+          <p class="sh-spot-name" id="sh-spot-name" aria-hidden="true">Bottom left</p>
+          <p class="sh-hint">A corner, with a glow along its edges, or a line of light in the middle.</p>
         </div>
       </div>
       <button type="button" class="switch-row" id="sh-bal" role="switch" aria-checked="true" aria-describedby="sh-bal-sub">
         <span class="switch-text"><span class="switch-label">Add the day’s balance</span><span class="switch-sub" id="sh-bal-sub"></span></span>
+        <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
+      </button>
+      <button type="button" class="switch-row" id="sh-dark" role="switch" aria-checked="false" aria-describedby="sh-dark-sub">
+        <span class="switch-text"><span class="switch-label">Dark line and words</span><span class="switch-sub" id="sh-dark-sub">For bright photos</span></span>
         <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
       </button>
       <div class="sh-photo">
@@ -443,8 +450,8 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="icons.js?v=27"></script>
-<script src="vendor/supabase.js?v=27"></script>
-<script src="app.js?v=27"></script>
+<script src="icons.js?v=28"></script>
+<script src="vendor/supabase.js?v=28"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>

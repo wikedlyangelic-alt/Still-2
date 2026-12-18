@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 27; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 28; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -1956,10 +1956,10 @@
   // With no photo it is a see-through PNG to lay over any photo; with your photo it is one picture (JPEG).
   // Share hands the file to the phone's share sheet; Save image downloads it. The corner and the switch are remembered.
   var SHARE_KEY = 'still2-share';
-  var SH = { table: null, id: null, corner: 'bl', bal: true, photo: null, photoUrl: null, busy: false, e: null };
+  var SH = { table: null, id: null, corner: 'bl', bal: true, photo: null, photoUrl: null, busy: false, e: null, dark: false, darkSet: false };
   try {
     var shPrefs = JSON.parse(localStorage.getItem(SHARE_KEY) || '{}') || {};
-    if (/^[tb][lr]$/.test(shPrefs.corner)) { SH.corner = shPrefs.corner; }
+    if (/^([tb][lr]|c)$/.test(shPrefs.corner)) { SH.corner = shPrefs.corner; }
     if (shPrefs.bal === false) { SH.bal = false; }
   } catch (e) {}
   function keepShare() { try { localStorage.setItem(SHARE_KEY, JSON.stringify({ corner: SH.corner, bal: SH.bal })); } catch (e) {} }
@@ -1998,96 +1998,139 @@
     }
     return lines;
   }
+  // Version 28 (Andrew's pick, "Glow edge" on the canvas "Still: share sticker ideas"): in a corner, a soft band of light
+  // runs along the two edges with a crisp hairline inside it and a bloom where they meet; the words sit in that corner.
+  // In the middle ("c"), the Line of light: the words centred over a line of light that spreads both ways from a bright
+  // point. Drawn in the 360 × 640 units of a story at any scale (S = canvas width / 360). Returns the box it drew in, in
+  // units, so the see-through sticker can be cut to its own edges (stickerCanvas), which keeps it sharp when Instagram
+  // shrinks it and you stretch it back up. The words have only a small crisp shadow, no heavy glow.
+  var SPOTS = { tl: 'Top left', tr: 'Top right', c: 'In the middle', bl: 'Bottom left', br: 'Bottom right' };
   function drawShare(cv, e) {
-    var W = 1080, H = 1920, S = 3, x = cv.getContext('2d');
-    var top = SH.corner.charAt(0) === 't', right = SH.corner.charAt(1) === 'r';
+    var S = cv.width / 360, W = cv.width, H = cv.height, x = cv.getContext('2d');
+    var spot = SPOTS[SH.corner] ? SH.corner : 'bl', mid = spot === 'c', top = spot.charAt(0) === 't', right = spot.charAt(1) === 'r';
+    var box = { x0: 360, y0: 640, x1: 0, y1: 0 };
+    var grow = function (a, b, c, d) { box.x0 = Math.min(box.x0, a, c); box.y0 = Math.min(box.y0, b, d); box.x1 = Math.max(box.x1, a, c); box.y1 = Math.max(box.y1, b, d); };
+    var dot = function (cx, cy, r, fill) { x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = fill; x.fill(); };
     x.setTransform(1, 0, 0, 1, 0, 0);
     x.clearRect(0, 0, W, H);
     if (SH.photo) {
       var iw = SH.photo.naturalWidth || SH.photo.width, ih = SH.photo.naturalHeight || SH.photo.height, k = Math.max(W / iw, H / ih);
+      x.imageSmoothingQuality = 'high';
       x.drawImage(SH.photo, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k);
-      // a soft shade in the chosen corner so the words read on any photo
-      var gx = right ? W : 0, gy = top ? 0 : H, shade = x.createRadialGradient(gx, gy, 0, gx, gy, 1150);
-      shade.addColorStop(0, 'rgba(8,6,16,.46)'); shade.addColorStop(0.55, 'rgba(8,6,16,.14)'); shade.addColorStop(1, 'rgba(8,6,16,0)');
-      x.fillStyle = shade; x.fillRect(0, 0, W, H);
     }
-    // the star line, drawn for the bottom-left corner and mirrored into the one you picked
-    x.setTransform((right ? -1 : 1) * S, 0, 0, (top ? -1 : 1) * S, right ? W : 0, top ? H : 0);
-    var gv = x.createLinearGradient(0, 150, 0, 618);
-    gv.addColorStop(0, rgba(e.line, 0)); gv.addColorStop(0.4, rgba(e.line, 0.9)); gv.addColorStop(1, e.hi);
-    var gh = x.createLinearGradient(24, 0, 330, 0);
-    gh.addColorStop(0, e.hi); gh.addColorStop(0.6, rgba(e.line, 0.9)); gh.addColorStop(1, rgba(e.line, 0));
-    var strokes = function (width, alpha, blur) {
-      x.save(); x.globalAlpha = alpha; x.lineWidth = width; x.lineCap = 'round';
-      if (blur) { x.shadowColor = e.line; x.shadowBlur = blur; }
-      x.strokeStyle = gv; x.beginPath(); x.moveTo(22, 150); x.lineTo(22, 600); x.quadraticCurveTo(22, 618, 40, 618); x.stroke();
-      x.strokeStyle = gh; x.beginPath(); x.moveTo(40, 618); x.lineTo(330, 618); x.stroke();
-      x.restore();
+    var deep = SH.photo ? 1 : 0.8;
+    // Dark mode (version 28, Andrew's ask): for bright photos the whole sticker turns to ink, with a soft light haze
+    // behind the words in place of the dark shade. Still turns it on by itself when your photo is bright where the
+    // words go (photoBright), until you switch it yourself.
+    var ink = '#14111F', P = SH.dark ? {
+      line: hexMix(e.line, ink, 0.6), hi: ink, tag: hexMix(e.line, ink, 0.55), star: ink, text: '#16121F', soft: 'rgba(22,18,31,.82)',
+      fut: '#7A5A12', past: '#A2473B', shade: '255,251,242', halo: 'rgba(255,253,248,.6)', glowA: 0.4
+    } : {
+      line: e.line, hi: e.hi, tag: e.tag, star: e.star, text: '#FFFFFF', soft: 'rgba(255,255,255,.85)',
+      fut: '#FFE9B3', past: '#FFC2B8', shade: '8,6,16', halo: 'rgba(0,0,0,.45)', glowA: 0.55
     };
-    strokes(6, 0.3, 14);
-    strokes(1.6, 1, 0);
-    var dot = function (cx, cy, r, fill) { x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = fill; x.fill(); };
-    [[22, 262, 2.6, e.line], [22, 352, 2.8, e.line], [22, 440, 2.8, e.line], [22, 526, 3, e.tag], [122, 618, 3, e.tag], [214, 618, 2.6, e.line]].forEach(function (p) { dot(p[0], p[1], p[2], p[3]); });
-    var glow = x.createRadialGradient(26, 614, 0, 26, 614, 22);
-    glow.addColorStop(0, rgba(e.line, 0.55)); glow.addColorStop(0.45, rgba(e.line, 0.2)); glow.addColorStop(1, rgba(e.line, 0));
-    dot(26, 614, 22, glow);
-    dot(26, 614, 6, e.star);
-    // the words, in the same 360 × 640 units, never mirrored
+    // the words, laid out first so the shade and the line can fit round them
+    var len = e.text.length, fs = mid ? (len <= 60 ? 32 : len <= 110 ? 27 : len <= 190 ? 22 : 19) : (len <= 60 ? 30 : len <= 110 ? 25 : len <= 190 ? 21 : 18), lh = fs * 1.16;
+    var entryFont = (mid ? '' : 'italic ') + '400 ' + fs + 'px Newsreader, Georgia, serif', maxW = mid ? 288 : 278;
     x.setTransform(S, 0, 0, S, 0, 0);
-    var edge = right ? 314 : 46, maxW = 250, len = e.text.length;
-    var fs = len <= 60 ? 30 : len <= 110 ? 25 : len <= 190 ? 21 : 18, lh = fs * 1.14;
-    x.font = 'italic 300 ' + fs + 'px Newsreader, Georgia, serif';
+    x.font = entryFont;
     var lines = wrapLines(x, e.text, maxW, fs >= 25 ? 6 : 9);
-    var tagH = 13, balH = SH.bal ? 16 : 0, markH = 18, gap = 8;
-    var total = tagH + gap + lines.length * lh + gap + 2 + (balH ? balH + gap : 0) + 2 + markH;
-    var y = top ? 52 : 640 - 52 - total;
-    x.textAlign = right ? 'right' : 'left'; x.textBaseline = 'alphabetic';
-    var withShadow = function (paint) {
-      x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 18 * S; x.shadowOffsetY = 2 * S; paint(); x.restore();
-      x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 2 * S; x.shadowOffsetY = 1 * S; paint(); x.restore();
-    };
-    // label
-    x.font = '600 11px "Roboto Flex", system-ui, sans-serif';
-    try { x.letterSpacing = '1.5px'; } catch (err) {}
-    var tag = e.label.toUpperCase();
-    withShadow(function () { x.fillStyle = e.tag; x.fillText(tag, edge, y + 10.5); });
-    try { x.letterSpacing = '0px'; } catch (err) {}
-    y += tagH + gap;
-    // the entry
-    x.font = 'italic 300 ' + fs + 'px Newsreader, Georgia, serif';
-    lines.forEach(function (l, i) { withShadow(function () { x.fillStyle = '#FFFFFF'; x.fillText(l, edge, y + i * lh + fs * 0.86); }); });
-    y += lines.length * lh + gap + 2;
-    // the day's balance
-    var runs = function (parts, yy) {
-      var w = parts.reduce(function (n, p) { x.font = p.font; return n + x.measureText(p.t).width; }, 0), cx = right ? edge - w : edge;
-      x.textAlign = 'left';
-      parts.forEach(function (p) { x.font = p.font; withShadow(function () { x.fillStyle = p.c; x.globalAlpha = p.a || 1; x.fillText(p.t, cx, yy); x.globalAlpha = 1; }); cx += x.measureText(p.t).width; });
-      x.textAlign = right ? 'right' : 'left';
-      return w;
-    };
-    if (SH.bal) {
-      var bf = '500 13px "Roboto Flex", system-ui, sans-serif';
-      runs([{ t: 'Future ', font: bf, c: '#FFFFFF' }, { t: String(e.future), font: bf, c: '#FFE9B3' }, { t: ' · Past ', font: bf, c: '#FFFFFF' }, { t: String(e.past), font: bf, c: '#FFC2B8' }], y + 12);
-      y += balH + gap;
+    var labH = 13, gap = 8.4, footH = 16, lineH = mid ? 22 : 0;
+    var total = labH + gap + lines.length * lh + (mid ? lineH : 3.6) + gap + footH;
+    var tx = mid ? 180 : right ? 360 - 45.6 : 45.6, ty = mid ? Math.max(70, 268 - total / 2) : top ? 52.8 : 640 - 52.8 - total;
+    var tw = mid ? Math.max.apply(null, lines.map(function (l) { return x.measureText(l).width; }).concat([252])) : maxW;
+    if (mid) {
+      // a soft round shade behind the words
+      var cx = 180, cy = ty + total / 2, rx = tw / 2 + 60, ry = total / 2 + 54;
+      x.setTransform(S * rx, 0, 0, S * ry, S * cx, S * cy);
+      var sh = x.createRadialGradient(0, 0, 0, 0, 0, 1);
+      sh.addColorStop(0, 'rgba(' + P.shade + ',' + (0.6 * deep).toFixed(2) + ')'); sh.addColorStop(0.58, 'rgba(' + P.shade + ',' + (0.3 * deep).toFixed(2) + ')'); sh.addColorStop(1, 'rgba(' + P.shade + ',0)');
+      x.fillStyle = sh; x.fillRect(-1, -1, 2, 2);
+      grow(cx - rx, cy - ry, cx + rx, cy + ry);
+    } else {
+      // a soft shade from the corner, then the glow edge, drawn for the bottom-left corner and mirrored
+      var gx = right ? 360 : 0, gy = top ? 0 : 640, rr = SH.photo ? 500 : 340;
+      x.setTransform(S, 0, 0, S, 0, 0);
+      var cs = x.createRadialGradient(gx, gy, 0, gx, gy, rr);
+      cs.addColorStop(0, 'rgba(' + P.shade + ',' + (0.62 * deep).toFixed(2) + ')'); cs.addColorStop(0.62, 'rgba(' + P.shade + ',' + (0.24 * deep).toFixed(2) + ')'); cs.addColorStop(1, 'rgba(' + P.shade + ',0)');
+      x.fillStyle = cs; x.fillRect(right ? 360 - rr : 0, top ? 0 : 640 - rr, rr, rr);
+      x.setTransform((right ? -1 : 1) * S, 0, 0, (top ? -1 : 1) * S, right ? W : 0, top ? H : 0);
+      var Y0 = 288, CX = 19.2, CY = 620.8, R = 21.6, XE = 348;
+      var gv = x.createLinearGradient(0, Y0, 0, CY);
+      gv.addColorStop(0, rgba(P.line, 0)); gv.addColorStop(0.5, rgba(P.line, 0.85)); gv.addColorStop(1, P.hi);
+      var gh = x.createLinearGradient(CX, 0, XE, 0);
+      gh.addColorStop(0, P.hi); gh.addColorStop(0.5, rgba(P.line, 0.85)); gh.addColorStop(1, rgba(P.line, 0));
+      var edge = function (width, alpha) {
+        x.save(); x.globalAlpha = alpha; x.lineWidth = width; x.lineCap = 'round';
+        x.strokeStyle = gv; x.beginPath(); x.moveTo(CX, Y0); x.lineTo(CX, CY - R); x.quadraticCurveTo(CX, CY, CX + R, CY); x.stroke();
+        x.strokeStyle = gh; x.beginPath(); x.moveTo(CX + R, CY); x.lineTo(XE, CY); x.stroke();
+        x.restore();
+      };
+      // the soft band: a real blur where the canvas has one, else a few widening strokes
+      if ('filter' in x) { x.save(); x.filter = 'blur(' + (6 * S).toFixed(1) + 'px)'; edge(10.8, P.glowA); x.restore(); }
+      else { edge(12, 0.1); edge(7, 0.16); edge(3.6, 0.24); }
+      edge(1.44, 1);
+      var bloom = x.createRadialGradient(CX + 4.8, CY - 4.8, 0, CX + 4.8, CY - 4.8, 40.8);
+      bloom.addColorStop(0, rgba(P.hi, SH.dark ? 0.45 : 0.75)); bloom.addColorStop(0.4, rgba(P.line, 0.25)); bloom.addColorStop(1, rgba(P.line, 0));
+      dot(CX + 4.8, CY - 4.8, 40.8, bloom);
+      dot(CX + 4.8, CY - 4.8, 3.6, P.star);
+      var mx = function (v) { return right ? 360 - v : v; }, my = function (v) { return top ? 640 - v : v; };
+      grow(mx(0), my(Y0 - 8), mx(XE + 6), my(640));
+      grow(mx(0), my(640 - rr), mx(rr), my(640));
     }
-    y += 2;
-    // the Still mark: a small eclipse, the name and the day
-    var still = '400 15px Newsreader, Georgia, serif', dayF = '400 12px "Roboto Flex", system-ui, sans-serif';
-    x.font = still; var sw = x.measureText('Still').width;
-    x.font = dayF; var dw = x.measureText('· Day ' + e.dayN).width;
-    var rowW = 18 + 7 + sw + 7 + dw, mx = right ? edge - rowW : edge, my = y + markH / 2;
-    var corona = x.createRadialGradient(mx + 9, my, 0, mx + 9, my, 9);
-    corona.addColorStop(0.42, 'rgba(255,244,214,.95)'); corona.addColorStop(0.52, 'rgba(246,213,138,.55)'); corona.addColorStop(0.78, 'rgba(238,197,108,.12)'); corona.addColorStop(1, 'rgba(238,197,108,0)');
-    dot(mx + 9, my, 9, corona); dot(mx + 9, my, 3.96, '#0B0A13'); dot(mx + 6.2, my - 2.8, 0.7, '#FFFEF8');
+    // the words, never mirrored
+    x.setTransform(S, 0, 0, S, 0, 0);
+    var align = mid ? 'center' : right ? 'right' : 'left';
+    x.textAlign = align; x.textBaseline = 'alphabetic';
+    var crisp = function (blur, paint) { x.save(); x.shadowColor = P.halo; x.shadowBlur = blur * S; x.shadowOffsetY = (SH.dark ? 0 : 1.2) * S; paint(); x.restore(); };
+    var y = ty;
+    x.font = '600 13px "Roboto Flex", system-ui, sans-serif';
+    crisp(2.4, function () { x.fillStyle = P.tag; x.fillText(e.label, tx, y + 11); });
+    y += labH + gap;
+    x.font = entryFont;
+    lines.forEach(function (l, i) { crisp(3.6, function () { x.fillStyle = P.text; x.fillText(l, tx, y + i * lh + fs * 0.86); }); });
+    y += lines.length * lh;
+    if (mid) {
+      // the line of light, spreading both ways from a bright point
+      var ly = y + 11, lw = 252, gl = x.createLinearGradient(180 - lw / 2, 0, 180 + lw / 2, 0);
+      gl.addColorStop(0, rgba(P.line, 0)); gl.addColorStop(0.5, SH.dark ? P.hi : P.line); gl.addColorStop(1, rgba(P.line, 0));
+      x.save(); x.shadowColor = rgba(P.line, SH.dark ? 0.35 : 0.55); x.shadowBlur = 7 * S; x.fillStyle = gl; x.fillRect(180 - lw / 2, ly - 1.2, lw, 2.4); x.restore();
+      var pg = x.createRadialGradient(180, ly, 0, 180, ly, 14);
+      pg.addColorStop(0, rgba(P.hi, SH.dark ? 0.5 : 0.9)); pg.addColorStop(0.45, rgba(P.line, 0.3)); pg.addColorStop(1, rgba(P.line, 0));
+      dot(180, ly, 14, pg); dot(180, ly, 5.4, P.star);
+      y += lineH;
+    } else { y += 3.6; }
+    y += gap;
+    // the footer: the day's balance (a switch), the Still mark and the day
+    var parts = [], small = '400 13.2px "Roboto Flex", system-ui, sans-serif', bold = '600 13.2px "Roboto Flex", system-ui, sans-serif', serif = '400 15.6px Newsreader, Georgia, serif', soft = P.soft;
+    if (SH.bal) { parts.push({ t: 'Future ', f: small, c: soft }, { t: String(e.future), f: bold, c: P.fut }, { t: ' · Past ', f: small, c: soft }, { t: String(e.past), f: bold, c: P.past }, { t: ' · ', f: small, c: soft }); }
+    parts.push({ t: 'Still', f: serif, c: P.text }, { t: ' · Day ' + e.dayN, f: small, c: soft });
+    var fw = parts.reduce(function (n, q) { x.font = q.f; return n + x.measureText(q.t).width; }, 0);
+    var fx = mid ? 180 - fw / 2 : right ? tx - fw : tx;
     x.textAlign = 'left';
-    x.font = still; withShadow(function () { x.fillStyle = '#FFFFFF'; x.fillText('Still', mx + 25, my + 5); });
-    x.font = dayF; withShadow(function () { x.fillStyle = 'rgba(255,255,255,.85)'; x.fillText('· Day ' + e.dayN, mx + 25 + sw + 7, my + 4.5); });
+    parts.forEach(function (q) { x.font = q.f; crisp(2.4, function () { x.fillStyle = q.c; x.fillText(q.t, fx, y + 12); }); fx += x.measureText(q.t).width; });
+    var bx0 = mid ? 180 - tw / 2 : right ? tx - maxW : tx, bx1 = mid ? 180 + tw / 2 : right ? tx : tx + maxW;
+    grow(bx0 - 6, ty - 6, bx1 + 6, y + footH + 6);
     x.setTransform(1, 0, 0, 1, 0, 0);
+    return box;
+  }
+  // The see-through sticker, cut to its own edges and drawn at 4× (1440 wide for the whole story), so it stays sharp
+  // when it is scaled up in a story. A corner sticker keeps the margin to the two edges, so it lines up with the corner.
+  function stickerCanvas(e) {
+    var S = 4, big = document.createElement('canvas');
+    big.width = 360 * S; big.height = 640 * S;
+    var b = drawShare(big, e);
+    var x0 = Math.max(0, Math.floor(b.x0)), y0 = Math.max(0, Math.floor(b.y0)), x1 = Math.min(360, Math.ceil(b.x1)), y1 = Math.min(640, Math.ceil(b.y1));
+    var out = document.createElement('canvas');
+    out.width = Math.max(1, (x1 - x0) * S); out.height = Math.max(1, (y1 - y0) * S);
+    out.getContext('2d').drawImage(big, x0 * S, y0 * S, out.width, out.height, 0, 0, out.width, out.height);
+    big.width = big.height = 1;
+    return out;
   }
   var shFonts = null;
   function shareFontsReady() {
     if (!shFonts) {
-      shFonts = document.fonts && document.fonts.load ? Promise.all(['italic 300 30px Newsreader', '400 15px Newsreader', '600 11px "Roboto Flex"', '500 13px "Roboto Flex"'].map(function (f) { return document.fonts.load(f).catch(function () {}); })) : Promise.resolve();
+      shFonts = document.fonts && document.fonts.load ? Promise.all(['italic 400 30px Newsreader', '400 30px Newsreader', '400 15px Newsreader', '600 13px "Roboto Flex"', '400 13px "Roboto Flex"'].map(function (f) { return document.fonts.load(f).catch(function () {}); })) : Promise.resolve();
     }
     return shFonts;
   }
@@ -2096,39 +2139,58 @@
     if (!e) { closeSheet('sheet-share'); return; }
     var sheet = $('sheet-share');
     sheet.style.setProperty('--shc', e.line);
-    $('sh-sub').textContent = SH.photo ? 'Your photo, with the words in the corner you pick.' : 'A see-through sticker. Lay it over any photo in your story.';
+    $('sh-sub').textContent = SH.photo ? 'Your photo, with the words where you pick.' : 'A see-through sticker. Lay it over any photo in your story.';
     Array.prototype.forEach.call($('sh-corners').children, function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-c') === SH.corner)); b.tabIndex = b.getAttribute('data-c') === SH.corner ? 0 : -1; });
+    $('sh-spot-name').textContent = SPOTS[SH.corner] || SPOTS.bl;
     $('sh-bal').setAttribute('aria-checked', SH.bal ? 'true' : 'false');
+    $('sh-dark').setAttribute('aria-checked', SH.dark ? 'true' : 'false');
+    $('sh-dark-sub').textContent = SH.photo && !SH.darkSet ? (SH.dark ? 'On, because your photo is bright there' : 'For bright photos') : 'For bright photos';
     $('sh-bal-sub').textContent = 'Future ' + e.future + ' · Past ' + e.past;
     $('sh-photo-title').textContent = SH.photo ? 'Change the photo' : 'Add your photo';
     $('sh-photo-sub').textContent = SH.photo ? 'Shared as one picture' : 'Or share the see-through sticker on its own';
     $('sh-photo-x').hidden = !SH.photo;
     $('sh-preview').classList.toggle('has-photo', !!SH.photo);
+    $('sh-preview').classList.toggle('ink', !!SH.dark);
     $('sh-copy').hidden = !!SH.photo || !(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write);
     drawShare($('sh-canvas'), e);
     shareFontsReady().then(function () { if (SH.e === e && $('sheet-share').classList.contains('open')) { drawShare($('sh-canvas'), e); } });
   }
   function openShare(table, id) {
     if (!findEntry(table, id)) { return; }
-    SH.table = table; SH.id = id; dropPhoto();
+    SH.table = table; SH.id = id; SH.darkSet = false; SH.dark = false; dropPhoto();
     paintShare();
     openSheet('sheet-share');
   }
-  function dropPhoto() { if (SH.photoUrl) { try { URL.revokeObjectURL(SH.photoUrl); } catch (e) {} } SH.photo = null; SH.photoUrl = null; }
+  function dropPhoto() { if (SH.photoUrl) { try { URL.revokeObjectURL(SH.photoUrl); } catch (e) {} } SH.photo = null; SH.photoUrl = null; if (!SH.darkSet) { SH.dark = false; } }
+  // Is the photo bright where the words go? Then the sticker turns dark by itself (until you flip the switch yourself).
+  function photoBright(spot) {
+    if (!SH.photo) { return false; }
+    try {
+      var c = document.createElement('canvas'), g; c.width = 36; c.height = 64; g = c.getContext('2d');
+      var iw = SH.photo.naturalWidth || SH.photo.width, ih = SH.photo.naturalHeight || SH.photo.height, k = Math.max(36 / iw, 64 / ih);
+      g.drawImage(SH.photo, (36 - iw * k) / 2, (64 - ih * k) / 2, iw * k, ih * k);
+      var r = spot === 'c' ? [4, 16, 32, 44] : [spot.charAt(1) === 'r' ? 14 : 0, spot.charAt(0) === 't' ? 0 : 30, spot.charAt(1) === 'r' ? 36 : 22, spot.charAt(0) === 't' ? 34 : 64];
+      var d = g.getImageData(r[0], r[1], r[2] - r[0], r[3] - r[1]).data, sum = 0, n = d.length / 4;
+      for (var i = 0; i < d.length; i += 4) { sum += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255; }
+      return sum / n > 0.58;
+    } catch (e) { return false; }
+  }
+  function autoDark() { if (!SH.darkSet) { SH.dark = photoBright(SH.corner); } }
   $('sh-corners').addEventListener('click', function (ev) {
     var b = ev.target.closest('[data-c]');
     if (!b) { return; }
-    SH.corner = b.getAttribute('data-c'); keepShare(); paintShare();
+    SH.corner = b.getAttribute('data-c'); keepShare(); autoDark(); paintShare();
   });
   $('sh-corners').addEventListener('keydown', function (ev) {
-    var order = ['tl', 'tr', 'bl', 'br'], i = order.indexOf(SH.corner);
-    var step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2 }[ev.key];
+    var order = ['tl', 'tr', 'c', 'bl', 'br'], i = Math.max(0, order.indexOf(SH.corner));
+    var step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
     if (!step) { return; }
     ev.preventDefault();
-    SH.corner = order[(i + step + 4) % 4]; keepShare(); paintShare();
+    SH.corner = order[(i + step + 5) % 5]; keepShare(); autoDark(); paintShare();
     try { $('sh-corners').querySelector('[data-c="' + SH.corner + '"]').focus(); } catch (err) {}
   });
   $('sh-bal').addEventListener('click', function () { SH.bal = !SH.bal; keepShare(); paintShare(); });
+  $('sh-dark').addEventListener('click', function () { SH.dark = !SH.dark; SH.darkSet = true; paintShare(); });
   $('sh-photo').addEventListener('click', function () { $('sh-file').value = ''; $('sh-file').click(); });
   $('sh-photo-x').addEventListener('click', function () { dropPhoto(); paintShare(); });
   $('sh-file').addEventListener('change', function () {
@@ -2136,23 +2198,25 @@
     if (!f) { return; }
     if (!/^image\//.test(f.type)) { toast('That file isn’t a photo.'); return; }
     var url = URL.createObjectURL(f), img = new Image();
-    img.onload = function () { dropPhoto(); SH.photo = img; SH.photoUrl = url; paintShare(); };
+    img.onload = function () { dropPhoto(); SH.photo = img; SH.photoUrl = url; autoDark(); paintShare(); };
     img.onerror = function () { URL.revokeObjectURL(url); toast('That photo couldn’t be opened. Try another one.'); };
     img.src = url;
   });
   function shareFile() {
     var e = SH.e;
     return shareFontsReady().then(function () {
-      drawShare($('sh-canvas'), e);
+      // with a photo: the whole story as one JPEG; without: the sticker cut to its own edges at 4×
+      var cv = $('sh-canvas');
+      if (SH.photo) { drawShare(cv, e); } else { cv = stickerCanvas(e); }
       return new Promise(function (resolve, reject) {
         var type = SH.photo ? 'image/jpeg' : 'image/png';
-        $('sh-canvas').toBlob(function (blob) {
+        cv.toBlob(function (blob) {
           if (!blob) { reject(new Error('blob')); return; }
           var name = 'still-' + (e.kind === 'gratitude' ? 'gratitude' : 'moment') + '-' + e.key + (SH.photo ? '.jpg' : '.png');
           var file;
           try { file = new File([blob], name, { type: type }); } catch (err) { file = blob; file.name = name; }
           resolve(file);
-        }, type, 0.92);
+        }, type, 0.95);
       });
     });
   }
@@ -2185,7 +2249,7 @@
   $('sh-copy').addEventListener('click', function () {
     if (SH.busy || !SH.e) { return; }
     var e = SH.e;
-    var png = shareFontsReady().then(function () { drawShare($('sh-canvas'), e); return new Promise(function (resolve, reject) { $('sh-canvas').toBlob(function (b) { if (b) { resolve(b); } else { reject(new Error('blob')); } }, 'image/png'); }); });
+    var png = shareFontsReady().then(function () { var cv = stickerCanvas(e); return new Promise(function (resolve, reject) { cv.toBlob(function (b) { if (b) { resolve(b); } else { reject(new Error('blob')); } }, 'image/png'); }); });
     try {
       navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(function () { toast('Copied. Paste it as a sticker in your story.'); }, function () { toast('This phone wouldn’t copy it. Use Save image instead.'); });
     } catch (err) { toast('This phone wouldn’t copy it. Use Save image instead.'); }
@@ -3499,18 +3563,32 @@
     move(c.querySelector('.msr'), [{ transform: 'rotate(-60deg) scale(.6)' }, { transform: 'rotate(8deg) scale(1.15)', offset: 0.6 }, { transform: 'none' }], { duration: 900, delay: 1050 });
     move(g, [{ opacity: 0, transform: 'translateY(30px) scale(.6)' }, { opacity: 0.85, transform: 'none' }], { duration: 900, delay: 900, easing: 'ease-out' });
   }
-  // A shooting star (version 27): about one open in five, a shooting star streaks across the sky behind the moons
-  var SHOOT_ODDS = 0.2;
-  function maybeShoot() {
-    var s = $('nav-shoot');
-    if (!canMove(s) || Math.random() >= SHOOT_ODDS) { return; }
+  // A shooting star (version 27): about one open in five, a shooting star streaks across the sky behind the moons.
+  // Version 28: they also cross the night sky behind Write, Gratitude, Master your Mind, Reflections, Meditate (not
+  // during a sit) and Patterns at a random moment every 20 to 70 seconds, never while you type, while a sheet, the voice
+  // blob or a celebration is showing, or when the phone asks for less motion (skyNext, skyCalm, #sky-shoot).
+  var SHOOT_ODDS = 0.2, SKY_PAGES = { write: 1, gratitude: 1, mind: 1, review: 1, meditate: 1, patterns: 1 }, skyTimer = 0;
+  function shootStar(s, delay, high) {
+    if (!canMove(s)) { return; }
     var W = app.clientWidth, H = app.clientHeight, fromLeft = Math.random() < 0.5;
-    var x0 = W * (fromLeft ? 0.06 + Math.random() * 0.22 : 0.72 + Math.random() * 0.22), y0 = H * (0.17 + Math.random() * 0.12);
+    var x0 = W * (fromLeft ? 0.06 + Math.random() * 0.22 : 0.72 + Math.random() * 0.22), y0 = H * (high ? 0.05 + Math.random() * 0.25 : 0.17 + Math.random() * 0.12);
     var ang = 16 + Math.random() * 16, dist = 220 + Math.random() * 120, rad = ang * Math.PI / 180;
     var dx = Math.cos(rad) * dist * (fromLeft ? 1 : -1), dy = Math.sin(rad) * dist, rot = fromLeft ? ang : 180 - ang;
     var at = function (k, sc) { return 'translate(' + (x0 + dx * k - 120).toFixed(0) + 'px,' + (y0 + dy * k).toFixed(0) + 'px) rotate(' + rot.toFixed(1) + 'deg) scaleX(' + sc + ')'; };
-    move(s, [{ opacity: 0, transform: at(0, 0.2) }, { opacity: 1, transform: at(0.35, 1), offset: 0.35 }, { opacity: 0.9, transform: at(0.8, 0.9), offset: 0.8 }, { opacity: 0, transform: at(1, 0.3) }], { duration: 950, delay: 1300 + Math.random() * 1800, easing: 'cubic-bezier(.3, 0, .6, 1)', fill: 'none' });
+    move(s, [{ opacity: 0, transform: at(0, 0.2) }, { opacity: 1, transform: at(0.35, 1), offset: 0.35 }, { opacity: 0.9, transform: at(0.8, 0.9), offset: 0.8 }, { opacity: 0, transform: at(1, 0.3) }], { duration: 950, delay: delay, easing: 'cubic-bezier(.3, 0, .6, 1)', fill: 'none' });
   }
+  function maybeShoot() { if (Math.random() < SHOOT_ODDS) { shootStar($('nav-shoot'), 1300 + Math.random() * 1800, false); } }
+  function skyCalm() {
+    if (reduceMotion || document.visibilityState !== 'visible' || navOpen || !SKY_PAGES[current] || document.getElementById('boot')) { return false; }
+    if (document.querySelector('.sheet.open') || app.classList.contains('listening') || app.classList.contains('cele-on') || app.classList.contains('focus')) { return false; }
+    var a = document.activeElement;
+    return !(a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT'));
+  }
+  function skyNext(ms) {
+    clearTimeout(skyTimer);
+    skyTimer = setTimeout(function () { if (skyCalm()) { shootStar($('sky-shoot'), 0, true); } skyNext(); }, ms || 20000 + Math.random() * 50000);
+  }
+  skyNext(12000 + Math.random() * 20000);
   // Opening the eclipse (version 26): the streak's number rises and the week's seven stars light left to right,
   // today's last (with its ring once the day is closed).
   function playWeek() {
