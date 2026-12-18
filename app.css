@@ -504,17 +504,25 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
   *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; transition-delay: 0ms !important; }
 }
 
-/* three gratitudes in a day (version 21): three stars light in turn, the last one flares, then "Three for today." */
-.three { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 0 32px 120px; text-align: center; cursor: pointer; }
-.three-glow { position: absolute; left: 50%; top: calc(50% - 60px); width: 380px; height: 380px; margin: -230px 0 0 -190px; border-radius: 50%; background: radial-gradient(circle, rgba(246, 213, 138, .26), rgba(238, 197, 108, .09) 45%, transparent 70%); opacity: .6; pointer-events: none; }
-.three-sky { position: relative; overflow: visible; }
-.three-line { opacity: .55; }
-.three-halo { opacity: .2; }
-.three-star, .three-halo, .three-flare { transform-box: fill-box; transform-origin: center; }
-.three-flare { opacity: .9; }
-.three-title { position: relative; margin: 8px 0 0; font: 400 36px/1.1 var(--serif); letter-spacing: -.01em; color: #FFF1CC; }
-.three-sub { position: relative; margin: 0; max-width: 32ch; font-size: 15px; line-height: 1.45; color: var(--on-2); }
-#app.three-on #page-write .write { opacity: 0; pointer-events: none; transition: opacity 260ms ease; }
+/* celebrations on Write (versions 21 and 25): three for today, streak kept alive, streak and gratitude milestones */
+.defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+.cele { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 0 32px 120px; text-align: center; cursor: pointer; }
+.c-glow { position: absolute; left: 50%; top: calc(50% - 60px); width: 380px; height: 380px; margin: -230px 0 0 -190px; border-radius: 50%; background: radial-gradient(circle, rgba(246, 213, 138, .26), rgba(238, 197, 108, .09) 45%, transparent 70%); opacity: .6; pointer-events: none; }
+.c-sky, .c-ecl { position: relative; overflow: visible; }
+.c-line { opacity: .55; }
+.c-halo { opacity: .2; }
+.c-star, .c-halo, .c-twinkle, .c-flare, .c-x, .c-body { transform-box: fill-box; transform-origin: center; }
+.c-orbit { transform-box: view-box; transform-origin: 50px 50px; opacity: 0; }
+.c-flare .c-x { transform-origin: 30px 29px; transform-box: view-box; }
+.c-title { position: relative; margin: 8px 0 0; font: 400 36px/1.1 var(--serif); letter-spacing: -.01em; color: #FFF1CC; }
+.c-sub { position: relative; margin: 0; max-width: 32ch; font-size: 15px; line-height: 1.45; color: var(--on-2); }
+.c-num { position: relative; margin: 6px 0 0; font: 400 64px/1 var(--serif); color: #FFF1CC; font-variant-numeric: tabular-nums; }
+.c-num.gold { font-size: 72px; color: var(--gold-hi); }
+.c-roll { position: relative; display: inline-block; height: 64px; overflow: hidden; vertical-align: bottom; }
+.c-roll b { display: block; font-weight: 400; }
+.c-roll .c-n { position: absolute; left: 0; right: 0; top: 0; }
+.c-unit { position: relative; margin: -2px 0 2px; font-size: 15px; color: var(--on); }
+#app.cele-on #page-write .write { opacity: 0; pointer-events: none; transition: opacity 260ms ease; }
 
 /* the practice in numbers (version 21): Patterns opens with days won, the streak and the totals; Settings shows a short version */
 .pp-hero { display: flex; flex-direction: column; gap: 2px; padding: 14px 0 20px; border-bottom: 1px solid var(--line); }
@@ -592,3 +600,70 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .mb-p b { color: #FF9C8E; }
 .mb-note { margin: 0; max-width: 30ch; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .mb-litL, .mb-darkR { transform-box: view-box; transform-origin: 100px 100px; }
+
+/* stillness finished (version 25) */
+#d-wave { transform-box: fill-box; transform-origin: center; }
+.med-settings { position: relative; }
+.med-settings .rows { transition: opacity 300ms ease; }
+.med-settings.cele .rows { opacity: 0; pointer-events: none; }
+.d-cele { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; pointer-events: none; }
+.d-cele-t { margin: 0; font: 400 30px/1.15 var(--serif); color: #F4F1FF; }
+.d-cele-s { margin: 0; font-size: 15px; color: var(--on-2); }
+
+/* Reflections Log (version 25): a week of moons, then one row per night that opens to its answers */
+.mm { display: block; flex: none; overflow: visible; }
+.lw { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 16px 4px 18px; border-bottom: 1px solid var(--line); }
+.lw-day { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.lw-day.today .lw-d { color: var(--gold-hi); font-weight: 600; }
+.lw-none { display: block; width: 32px; height: 32px; border-radius: 50%; border: 1px dashed #3A3552; }
+.lw-none.big { width: 40px; height: 40px; flex: none; }
+.lg { display: flex; flex-direction: column; padding: 0 0 calc(var(--bottom) + 110px); }
+.lg-night { border-bottom: 1px solid var(--line); }
+.lg-head { width: 100%; min-height: 72px; display: flex; align-items: center; gap: 14px; padding: 12px 4px; border: none; background: transparent; color: var(--on); text-align: left; cursor: pointer; }
+.lg-head:disabled { cursor: default; opacity: 1; }
+.lg-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.lg-t b { font: 400 19px/1.2 var(--serif); color: #F1ECFF; }
+.lg-t span { font-size: 12.5px; color: var(--muted); }
+.lg-n { flex: none; display: flex; align-items: baseline; gap: 5px; font: 400 18px/1 var(--serif); }
+.lg-n .f { font-weight: 400; color: var(--gold-hi); }
+.lg-n .p { font-weight: 400; color: #FF9C8E; }
+.lg-n i { font-style: normal; font-size: 13px; color: var(--faint); }
+.lg-go { font-size: 22px; color: var(--faint); transition: transform 260ms var(--ease); }
+.lg-night.open .lg-go { transform: rotate(90deg); }
+.lg-body { display: flex; flex-direction: column; gap: 22px; padding: 4px 4px 22px 58px; }
+.lg-a { display: flex; flex-direction: column; gap: 6px; }
+.lg-e { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.lg-e i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--c); transform: translateY(-1px); }
+.lg-e span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.lg-e b { font-weight: 600; color: var(--c); }
+.lg-q { margin: 2px 0 0; font-size: 13px; color: var(--primary); }
+.lg-ans { margin: 0; font: 400 18px/1.45 var(--serif); color: var(--on); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* the closed night: its moon and the two numbers */
+.cl-bal { display: flex; align-items: center; gap: 16px; margin: 6px 0 2px; }
+.cl-moon { flex: none; }
+.rv-closed p.cl-n { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+.cl-n span { display: flex; align-items: baseline; gap: 8px; }
+.cl-n b { min-width: 22px; font: 400 26px/1 var(--serif); }
+.cl-n .f { color: var(--gold-hi); }
+.cl-n .p { color: #FF9C8E; }
+
+/* Still Plus (version 25): a small glass bubble over the middle of the screen, like the edit bubble */
+#sheet-plus .sheet-body { left: 22px; right: 22px; top: 50%; gap: 12px; padding: 16px 16px 12px 20px; transform: translateY(-50%) scale(.6); transform-origin: center; }
+#sheet-plus.open .sheet-body { transform: translateY(-50%); }
+.plus-head { display: flex; align-items: center; justify-content: space-between; margin-right: -6px; }
+#sheet-plus .plus-title { font-size: 26px; }
+#sheet-plus .plus-lead { margin: -6px 0 2px; font-size: 14px; }
+#sheet-plus .plus-list { gap: 12px; }
+#sheet-plus .plus-list li { gap: 12px; align-items: center; }
+#sheet-plus .plus-list .msr { width: 34px; height: 34px; padding: 7px; border-radius: 10px; background: rgba(255, 255, 255, .07); }
+#sheet-plus .plus-list span:last-child { font-size: 13px; line-height: 1.4; }
+#sheet-plus .plus-list b { font-size: 15px; }
+.plus-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px -4px 0 -12px; }
+
+/* Settings: when the close-the-day button shows (version 25) */
+.s-close { cursor: default; }
+.s-time { position: relative; flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border-radius: 9999px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .08); font-size: 14px; font-weight: 500; color: #F1ECFF; cursor: pointer; }
+.s-time-label { pointer-events: none; }
+.s-time input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: none; background: transparent; color: transparent; font-size: 16px; color-scheme: dark; opacity: 0; cursor: pointer; }
+.s-time input::-webkit-calendar-picker-indicator { display: none; }
+.s-time:has(input:focus-visible) { box-shadow: 0 0 0 2px var(--primary); }

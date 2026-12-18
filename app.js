@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 24; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 25; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -1186,51 +1186,153 @@
   function placeKindWheel() { if (current === 'write') { scrollKindTo(WRITE_ORDER.indexOf(wKind), false); } }
   window.addEventListener('resize', function () { placeKindWheel(); if (current === 'write') { fitWrite(); } });
 
-  // Three gratitudes in a day (version 21): the first time today's third gratitude is saved, Write celebrates it, once a day.
-  // Three stars light in turn along a short star line, the last one flares, and "Three for today." rises in.
-  // Tap anywhere to close it early; it closes by itself after a few seconds. Under reduced motion it simply shows, then hides.
-  var THREE_KEY = 'still2-three', threeTimer = null;
+  /* ---------- celebrations on Write (versions 21 and 25) ---------- */
+  // Little moments after a gratitude is saved, one per save, the biggest that applies:
+  //   gratitude milestone (10, 50, 100, 250, 500, 1,000, then every 500): a point of light races once round the eclipse,
+  //     the sun bursts into a big twinkle and settles as a diamond ring, and the number counts up under it;
+  //   streak milestone (7, 14, 30, 60, 100, 365 days, on the day's first gratitude): the week's seven stars light in
+  //     turn and link into a constellation;
+  //   streak kept alive (the day's first gratitude otherwise): the eclipse's sun flares into a diamond ring and the
+  //     day count rolls up under it;
+  //   three for today (the day's third gratitude): three stars along a short star line.
+  // Each shows once (marked on this phone), after the save, never while typing. Tap to close; it closes itself.
+  // Transform and opacity only; under reduced motion each simply shows and hides.
+  var THREE_KEY = 'still2-three', celeTimer = null;
+  var STREAK_MS = [7, 14, 30, 60, 100, 365];
+  var STREAK_LINE = { 7: 'A full week of gratitude.', 14: 'Two full weeks.', 30: 'A whole month of gratitude.', 60: 'Two months, every day.', 100: 'A hundred days of gratitude.', 365: 'A whole year.' };
+  function gratMilestone(n) { return [10, 50, 100, 250, 500, 1000].indexOf(n) >= 0 || (n > 1000 && n % 500 === 0); }
   function gratitudesOn(key) { return live(DB.moments).filter(function (m) { return dayKey(new Date(m.at)) === key; }).length; }
-  function threeCheck(m) {
-    var key = dayKey(new Date()), mark = THREE_KEY + (DEMO ? '-demo' : '');
-    if (dayKey(new Date(m.at)) !== key || gratitudesOn(key) !== 3) { return; }
-    try { if (localStorage.getItem(mark) === key) { return; } localStorage.setItem(mark, key); } catch (e) {}
-    celebrateThree();
+  function mark(name, value) {
+    var k = name + (DEMO ? '-demo' : '');
+    try { if (localStorage.getItem(k) === value) { return false; } localStorage.setItem(k, value); } catch (e) {}
+    return true;
   }
-  function celebrateThree() {
-    var el = $('w-three'), st = streakInfo();
-    if (current !== 'write') { return; }
-    $('w-three-sub').textContent = 'Today’s sky is full.' + (st.count > 1 ? ' ' + st.count + ' days in a row.' : '');
-    el.getAnimations && el.getAnimations().forEach(function (a) { a.cancel(); });
-    el.hidden = false; el.setAttribute('aria-hidden', 'false');
-    app.classList.add('three-on');
-    try { if (navigator.vibrate) { navigator.vibrate([14, 80, 14, 80, 36]); } } catch (e) {}
-    if (canMove(el)) {
-      var stars = el.querySelectorAll('.three-star');
-      move(el.querySelector('.three-glow'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.05)', offset: 0.45 }, { opacity: 0.6, transform: 'scale(1)' }], { duration: 1500, delay: 700, fill: 'both' });
-      move(el.querySelector('.three-line'), [{ opacity: 0 }, { opacity: 0.55 }], { duration: 700, delay: 260, fill: 'both', easing: 'ease' });
-      Array.prototype.forEach.call(stars, function (g, i) {
-        var at = 160 + i * 270;
-        move(g, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(1.5)', offset: 0.45 }, { opacity: 1, transform: 'scale(1)' }], { duration: 620, delay: at, fill: 'both' });
-        move(g.querySelector('.three-halo'), [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 0.45, transform: 'scale(1.5)', offset: 0.4 }, { opacity: 0.2, transform: 'scale(1)' }], { duration: 900, delay: at, fill: 'both' });
-      });
-      move(el.querySelector('.three-flare'), [{ opacity: 0, transform: 'scale(0) rotate(-45deg)' }, { opacity: 1, transform: 'scale(1.5) rotate(0deg)', offset: 0.5 }, { opacity: 0.9, transform: 'scale(1) rotate(0deg)' }], { duration: 760, delay: 160 + 2 * 270 + 160, fill: 'both' });
-      rise(el.querySelector('.three-title'), 1050, 14);
-      rise(el.querySelector('.three-sub'), 1200, 10);
+  function markList(name, value) {
+    var k = name + (DEMO ? '-demo' : ''), list = [];
+    try { list = JSON.parse(localStorage.getItem(k) || '[]') || []; } catch (e) {}
+    if (list.indexOf(value) >= 0) { return false; }
+    list.push(value);
+    try { localStorage.setItem(k, JSON.stringify(list.slice(-40))); } catch (e) {}
+    return true;
+  }
+  function celebrateFor(m) {
+    var key = dayKey(new Date());
+    if (current !== 'write' || dayKey(new Date(m.at)) !== key) { return; }
+    var today = gratitudesOn(key), total = live(DB.moments).length, st = streakInfo();
+    if (gratMilestone(total) && markList('still2-gm', total)) { celebrate('grat', total); return; }
+    if (today === 1) {
+      if (STREAK_MS.indexOf(st.count) >= 0 && mark('still2-sm', key + ':' + st.count)) { mark('still2-alive', key); celebrate('streak', st.count); return; }
+      if (mark('still2-alive', key)) { celebrate('alive', st.count); return; }
     }
-    clearTimeout(threeTimer);
-    threeTimer = setTimeout(endThree, reduceMotion ? 2600 : 3600);
+    if (today === 3 && mark(THREE_KEY, key)) { celebrate('three', st.count); }
   }
-  function endThree(fast) {
-    clearTimeout(threeTimer);
-    var el = $('w-three');
+  var ECL_SVG = function (cls, size) {
+    return '<svg class="' + cls + '" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" overflow="visible" aria-hidden="true" focusable="false">' +
+      '<g class="c-body"><circle cx="50" cy="50" r="50" fill="url(#c-corona)"/><circle cx="50" cy="50" r="29" fill="#050409"/><circle cx="50" cy="50" r="29" fill="none" stroke="#FFE9B3" stroke-width="1.1" opacity=".85"/></g>' +
+      '<g class="c-orbit"><circle cx="30" cy="29" r="10" fill="url(#c-spark)"/><circle cx="26.97" cy="32.39" r="3" fill="#FFF1CC" opacity=".75"/><circle cx="24.48" cy="36.2" r="2.6" fill="#F6D58A" opacity=".55"/><circle cx="22.65" cy="40.37" r="2.2" fill="#F6D58A" opacity=".38"/><circle cx="21.47" cy="44.76" r="1.8" fill="#F6D58A" opacity=".24"/><circle cx="21.03" cy="49.3" r="1.4" fill="#F6D58A" opacity=".14"/><circle cx="30" cy="29" r="4" fill="#FFFEF8"/></g>' +
+      '<g class="c-flare"><circle cx="30" cy="29" r="16" fill="url(#c-spark)"/><path d="M30 8 L31.9 27.1 L51 29 L31.9 30.9 L30 50 L28.1 30.9 L9 29 L28.1 27.1 Z" fill="#FFF8E6"/><path class="c-x" d="M30 18 L31.2 27.8 L41 29 L31.2 30.2 L30 40 L28.8 30.2 L19 29 L28.8 27.8 Z" fill="#FFF8E6" opacity=".7"/></g>' +
+      '<circle class="c-sun" cx="30" cy="29" r="2.6" fill="#FFFEF8"/></svg>';
+  };
+  function starG(x, y, r, last) {
+    return '<g class="c-star' + (last ? ' last' : '') + '"><circle class="c-halo" cx="' + x + '" cy="' + y + '" r="' + (r * 2.7) + '" fill="#F6D58A"/>' +
+      (last ? '<path class="c-twinkle" d="M' + x + ' ' + (y - 20) + ' L' + (x + 2) + ' ' + (y - 2) + ' L' + (x + 20) + ' ' + y + ' L' + (x + 2) + ' ' + (y + 2) + ' L' + x + ' ' + (y + 20) + ' L' + (x - 2) + ' ' + (y + 2) + ' L' + (x - 20) + ' ' + y + ' L' + (x - 2) + ' ' + (y - 2) + ' Z" fill="#FFF8E6"/>' : '') +
+      '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + (last ? '#FFF8E6' : '#FFE9B3') + '"/></g>';
+  }
+  function celeHtml(kind, n) {
+    var html = '<span class="c-glow"></span>';
+    if (kind === 'three') {
+      html += '<svg class="c-sky" viewBox="0 0 220 84" width="220" height="84" overflow="visible" aria-hidden="true" focusable="false"><path class="c-line" d="M30 56 L110 26 L190 50" fill="none" stroke="#F6D58A" stroke-width="1.2" stroke-linecap="round"/>' +
+        starG(30, 56, 5) + starG(110, 26, 5) + starG(190, 50, 6, true) + '</svg>' +
+        '<p class="c-title">Three for today.</p><p class="c-sub">Today’s sky is full.' + (n > 1 ? ' ' + n + ' days in a row.' : '') + '</p>';
+    } else if (kind === 'streak') {
+      var P = [[14, 46], [56, 22], [98, 48], [140, 18], [182, 44], [224, 24], [272, 36]];
+      html += '<svg class="c-sky" viewBox="0 0 286 66" width="286" height="66" overflow="visible" aria-hidden="true" focusable="false"><path class="c-line" d="M' + P.map(function (p) { return p.join(' '); }).join(' L ') + '" fill="none" stroke="#F6D58A" stroke-width="1.2" stroke-linecap="round"/>' +
+        P.map(function (p, i) { return starG(p[0], p[1], i === 6 ? 6 : 4, i === 6); }).join('') + '</svg>' +
+        '<p class="c-title">' + n + ' days in a row.</p><p class="c-sub">' + esc(STREAK_LINE[n] || 'Keep going.') + '</p>';
+    } else if (kind === 'alive') {
+      var from = n > 1 && canMove($('w-cele')) ? n - 1 : n;
+      html += ECL_SVG('c-ecl', 116) +
+        '<p class="c-num"><span class="c-roll"><b class="c-o">' + from + '</b>' + (from !== n ? '<b class="c-n">' + n + '</b>' : '') + '</span></p>' +
+        '<p class="c-unit">' + (n === 1 ? 'day in a row' : 'days in a row') + '</p><p class="c-sub">' + (n === 1 ? 'Every streak starts with one.' : 'Your streak is alive.') + '</p>';
+    } else if (kind === 'grat') {
+      html += ECL_SVG('c-ecl', 124) + '<p class="c-num gold" data-to="' + n + '">' + n.toLocaleString() + '</p><p class="c-sub">gratitudes, one at a time.</p>';
+    }
+    return html;
+  }
+  function celebrate(kind, n) {
+    var el = $('w-cele');
+    if (current !== 'write') { return; }
+    endCele(true);
+    el.className = 'cele ' + kind;
+    el.innerHTML = celeHtml(kind, n);
+    el.hidden = false;
+    app.classList.add('cele-on');
+    try { if (navigator.vibrate) { navigator.vibrate(kind === 'grat' || kind === 'streak' ? [16, 70, 16, 70, 16, 70, 44] : kind === 'alive' ? [12, 60, 30] : [14, 80, 14, 80, 36]); } } catch (e) {}
+    var q = function (s) { return el.querySelector(s); }, qa = function (s) { return Array.prototype.slice.call(el.querySelectorAll(s)); };
+    var title = q('.c-title'), sub = q('.c-sub');
+    var pop = function (g, at, peak) {
+      move(g, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(' + (peak || 1.5) + ')', offset: 0.45 }, { opacity: 1, transform: 'scale(1)' }], { duration: 620, delay: at, fill: 'both' });
+      move(g.querySelector('.c-halo'), [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 0.45, transform: 'scale(1.5)', offset: 0.4 }, { opacity: 0.2, transform: 'scale(1)' }], { duration: 900, delay: at, fill: 'both' });
+    };
+    var glow = function (at) { move(q('.c-glow'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.05)', offset: 0.45 }, { opacity: 0.6, transform: 'scale(1)' }], { duration: 1500, delay: at, fill: 'both' }); };
+    var twinkle = function (t, at) { if (t) { move(t, [{ opacity: 0, transform: 'scale(0) rotate(-45deg)' }, { opacity: 1, transform: 'scale(1.5) rotate(0deg)', offset: 0.5 }, { opacity: 0.9, transform: 'scale(1) rotate(0deg)' }], { duration: 760, delay: at, fill: 'both' }); } };
+    var words = function (at) { if (title) { rise(title, at, 14); } if (sub) { rise(sub, at + 150, 10); } };
+    var stay = 3600;
+    if (canMove(el)) {
+      if (kind === 'three') {
+        glow(700);
+        move(q('.c-line'), [{ opacity: 0 }, { opacity: 0.55 }], { duration: 700, delay: 260, fill: 'both', easing: 'ease' });
+        qa('.c-star').forEach(function (g, i) { pop(g, 160 + i * 270); });
+        twinkle(q('.c-twinkle'), 160 + 2 * 270 + 160);
+        words(1050);
+      } else if (kind === 'streak') {
+        var ss = qa('.c-star');
+        move(q('.c-line'), [{ opacity: 0 }, { opacity: 0.6 }], { duration: 900, delay: 200, fill: 'both', easing: 'ease' });
+        ss.forEach(function (g, i) { pop(g, 120 + i * 140, i === 6 ? 1.9 : 1.5); });
+        twinkle(q('.c-twinkle'), 120 + 6 * 140 + 120);
+        ss.forEach(function (g) { move(g, [{ transform: 'scale(1)' }, { transform: 'scale(1.35)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 560, delay: 1400, fill: 'none' }); });
+        glow(1200); words(1500); stay = 4200;
+      } else if (kind === 'alive') {
+        move(q('.c-ecl'), [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 500, delay: 120, fill: 'both' });
+        move(q('.c-flare'), [{ opacity: 0, transform: 'scale(0) rotate(-40deg)' }, { opacity: 1, transform: 'scale(1.9) rotate(0deg)', offset: 0.45 }, { opacity: 0.95, transform: 'scale(1) rotate(0deg)' }], { duration: 900, delay: 560, fill: 'both' });
+        move(q('.c-body'), [{ transform: 'scale(1)' }, { transform: 'scale(1.08)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 800, delay: 560, fill: 'none' });
+        glow(600);
+        rise(q('.c-num'), 820, 12);
+        if (q('.c-n')) {
+          move(q('.c-o'), [{ transform: 'translateY(0)', opacity: 1 }, { transform: 'translateY(-100%)', opacity: 0 }], { duration: 440, delay: 1250, fill: 'both' });
+          move(q('.c-n'), [{ transform: 'translateY(100%)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }], { duration: 440, delay: 1310, fill: 'both' });
+        }
+        rise(q('.c-unit'), 1000, 8); rise(sub, 1450, 10); stay = 3500;
+      } else if (kind === 'grat') {
+        // a point of light races once round the rim, then the sun bursts into a big twinkle and settles
+        move(q('.c-ecl'), [{ opacity: 0, transform: 'scale(.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 480, delay: 100, fill: 'both' });
+        move(q('.c-orbit'), [{ opacity: 0, transform: 'rotate(0deg)' }, { opacity: 1, transform: 'rotate(40deg)', offset: 0.08 }, { opacity: 1, transform: 'rotate(340deg)', offset: 0.9 }, { opacity: 0, transform: 'rotate(360deg)' }], { duration: 820, delay: 460, easing: 'cubic-bezier(.45, 0, .3, 1)', fill: 'both' });
+        move(q('.c-flare'), [{ opacity: 0, transform: 'scale(0) rotate(-60deg)' }, { opacity: 1, transform: 'scale(2.3) rotate(0deg)', offset: 0.4 }, { opacity: 1, transform: 'scale(.85) rotate(8deg)', offset: 0.75 }, { opacity: 0.95, transform: 'scale(1) rotate(0deg)' }], { duration: 1000, delay: 1260, fill: 'both' });
+        move(q('.c-x'), [{ transform: 'rotate(0deg)' }, { transform: 'rotate(45deg)' }], { duration: 1000, delay: 1260, fill: 'both' });
+        move(q('.c-body'), [{ transform: 'scale(1)' }, { transform: 'scale(1.1)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 900, delay: 1260, fill: 'none' });
+        glow(1250);
+        var num = q('.c-num');
+        rise(num, 1700, 14);
+        var to = n, t0 = performance.now() + 1700;
+        num.textContent = '0';
+        var tick = function (t) { var k = Math.min(1, Math.max(0, (t - t0) / 700)); num.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))).toLocaleString(); if (k < 1 && !el.hidden) { requestAnimationFrame(tick); } };
+        requestAnimationFrame(tick);
+        rise(sub, 2250, 10); stay = 4400;
+      }
+    }
+    clearTimeout(celeTimer);
+    celeTimer = setTimeout(endCele, reduceMotion ? 2800 : stay);
+  }
+  function endCele(fast) {
+    clearTimeout(celeTimer);
+    var el = $('w-cele');
     if (el.hidden) { return; }
-    app.classList.remove('three-on');
-    var done = function () { el.hidden = true; el.setAttribute('aria-hidden', 'true'); if (el.getAnimations) { el.getAnimations({ subtree: true }).forEach(function (a) { a.cancel(); }); } };
+    app.classList.remove('cele-on');
+    var done = function () { el.hidden = true; el.innerHTML = ''; if (el.getAnimations) { el.getAnimations().forEach(function (a) { a.cancel(); }); } };
     var a = fast === true ? null : move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 420, fill: 'forwards', easing: 'ease' });
     if (a) { a.onfinish = done; } else { done(); }
   }
-  $('w-three').addEventListener('click', endThree);
+  $('w-cele').addEventListener('click', endCele);
 
   var usedVoice = false;
   function saveWritten(text) {
@@ -1239,7 +1341,7 @@
     var k = wKind, m, table;
     if (k === 'gratitude') { m = addMoment(text, usedVoice ? 'voice' : 'typed'); table = 'moments'; }
     else { m = addMind(k, text); table = 'mind_entries'; }
-    if (k === 'gratitude') { setTimeout(function () { threeCheck(m); }, 120); }
+    if (k === 'gratitude') { setTimeout(function () { celebrateFor(m); }, 120); }
     $('w-text').value = ''; usedVoice = false; fitWrite();
     saveDraft(); syncWriteGuard();
     toast(k === 'gratitude' ? 'Saved to gratitude.' : 'Saved as ' + KINDS[k].short + '.', { label: 'Undo', run: function () {
@@ -1975,6 +2077,8 @@
   }
   function setWheelIdx(i, quiet) {
     i = Math.max(0, Math.min(MIN_OPTS.length - 1, i));
+    // a wheel that settles back on the same length changes nothing (the finished full moon used to reset here)
+    if (!quiet && i === wheelIdx && wheelItems[i] && wheelItems[i].getAttribute('aria-pressed') === 'true') { return; }
     if (wheelItems[wheelIdx]) { wheelItems[wheelIdx].setAttribute('aria-pressed', 'false'); wheelItems[wheelIdx].tabIndex = -1; }
     wheelIdx = i;
     wheelItems[i].setAttribute('aria-pressed', 'true'); wheelItems[i].tabIndex = 0;
@@ -2182,9 +2286,39 @@
     $('d-sub').textContent = done ? 'Full moon. Well sat.' : (med.mins === 1 ? 'minute' : 'minutes');
     $('d-clock').textContent = done ? '0:00' : med.mins + ':00';
     paintMoon(done ? 1 : IDLE_PHASE, done ? 1 : 0);
+    if (done) { stillness(med.mins); }
+  }
+  // Stillness finished (version 25): when a session runs to its end, a light runs once round the 60 marks, a ring of
+  // light leaves the full moon, and the words under it say how long you sat. Your first sit and each new full hour
+  // (counted on this phone, `still2-med-log`) get their own line. It clears after a few seconds or on Begin.
+  var MED_LOG = 'still2-med-log', stillTimer = null;
+  function stillness(mins) {
+    var log = {};
+    try { log = JSON.parse(localStorage.getItem(MED_LOG) || '{}') || {}; } catch (e) {}
+    var before = +log.minutes || 0, sessions = (+log.sessions || 0) + 1, after = before + mins, hours = Math.floor(after / 60);
+    try { localStorage.setItem(MED_LOG, JSON.stringify({ sessions: sessions, minutes: after })); } catch (e) {}
+    $('d-cele-t').textContent = (mins === 1 ? '1 minute' : mins + ' minutes') + ' of stillness.';
+    $('d-cele-s').textContent = sessions === 1 ? 'Your first sit.' : hours > Math.floor(before / 60) ? (hours === 1 ? 'That makes your first full hour.' : 'That makes ' + hours + ' hours of stillness.') : 'Full moon. Well sat.';
+    var c = $('d-cele'), box = c.parentNode;
+    c.hidden = false; box.classList.add('cele');
+    if (canMove(c)) {
+      Array.prototype.forEach.call(tickEls, function (t, i) { move(t, [{ opacity: 0.2 }, { opacity: 1, offset: 0.6 }, { opacity: 0.9 }], { duration: 360, delay: 150 + i * 13, easing: 'ease', fill: 'backwards' }); });
+      move($('d-wave'), [{ opacity: 0.9, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.7)' }], { duration: 1200, delay: 950, easing: 'cubic-bezier(0, 0, .3, 1)', fill: 'none' });
+      move(document.querySelector('#d-shape .moon-body'), [{ transform: 'scale(1)' }, { transform: 'scale(1.05)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 800, delay: 900, fill: 'none' });
+      rise($('d-cele-t'), 1250, 12); rise($('d-cele-s'), 1400, 8);
+    }
+    clearTimeout(stillTimer);
+    stillTimer = setTimeout(endStillness, 6000);
+  }
+  function endStillness() {
+    clearTimeout(stillTimer);
+    var c = $('d-cele');
+    if (c.hidden) { return; }
+    c.hidden = true; c.parentNode.classList.remove('cele');
   }
   $('d-run').addEventListener('click', function () {
     if (med.running) { finishMed(false); return; }
+    endStillness();
     audio();
     focusShift();
     med.running = true; med.end = Date.now() + med.mins * 60000;
@@ -2337,12 +2471,19 @@
     persist(); keepStorage(); dirtyAll(); syncSoon(400);
   }
   function entryCount(n) { return n === 1 ? '1 entry' : n + ' entries'; }
-  // the simple line at the top: two numbers and a split bar
-  function balanceBlock(f, p, small) {
-    var empty = !f && !p;
-    return '<div class="bal' + (small ? ' sm' : '') + '" role="img" aria-label="Choosing the future ' + f + ', repeating the past ' + p + '">' +
-      '<div class="bal-nums" aria-hidden="true"><span class="bal-f"><b>' + f + '</b>Choosing the future</span><span class="bal-p"><b>' + p + '</b>Repeating the past</span></div>' +
-      '<div class="bal-bar' + (empty ? ' empty' : '') + '" aria-hidden="true"><i class="f" style="flex-grow:' + (empty ? 1 : f || 0.0001) + '"></i><i class="p" style="flex-grow:' + (empty ? 1 : p || 0.0001) + '"></i></div></div>';
+  // A small still moon for a night's balance (version 25, in place of the old split bar): lit on the left for the
+  // future's share, dark on the right for the past. Used in the Log, its week of moons and on the closed night.
+  function moonLit(frac) {
+    if (frac <= 0.001) { return ''; }
+    if (frac >= 0.999) { return 'M12 2 A10 10 0 1 1 11.99 2 Z'; }
+    var k = Math.abs(2 * frac - 1) * 10;
+    return 'M12 2 A10 10 0 0 0 12 22 A' + k.toFixed(2) + ' 10 0 0 ' + (frac > 0.5 ? 0 : 1) + ' 12 2 Z';
+  }
+  function miniMoon(f, p, size, cls) {
+    var frac = f + p ? f / (f + p) : 0, d = moonLit(frac), past = p > 0;
+    return '<svg class="mm' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" width="' + size + '" height="' + size + '" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10" fill="#1C1830"/>' +
+      (d ? '<path d="' + d + '" fill="url(#mm-lit)"/>' : '') +
+      '<circle cx="12" cy="12" r="10" fill="none" stroke="' + (past ? '#FF9C8E' : '#FFFFFF') + '" stroke-width=".6" opacity="' + (past ? '.4' : '.16') + '"/></svg>';
   }
   // Tonight's moon (versions 22–23, Andrew's pick from "Still: Reflections balance ideas"): the day's balance as a moon.
   // It ends lit on the left, the way a waning moon is: the lit share is choosing the future out of everything you
@@ -2494,7 +2635,8 @@
     }
     // done: the night is closed
     var saved = Object.keys(RV.saved).length, cc = dayCounts(day);
-    body.innerHTML = '<div class="rv-closed"><span class="rv-moon" aria-hidden="true">' + iconSvg('bedtime') + '</span><h2>Day closed.</h2>' + nightWeek(day) + balanceBlock(cc.future, cc.past) +
+    body.innerHTML = '<div class="rv-closed"><span class="rv-moon" aria-hidden="true">' + iconSvg('bedtime') + '</span><h2>Day closed.</h2>' + nightWeek(day) +
+      '<div class="cl-bal">' + miniMoon(cc.future, cc.past, 76, 'cl-moon') + '<p class="cl-n"><span><b class="f">' + cc.future + '</b>Choosing the future</span><span><b class="p">' + cc.past + '</b>Repeating the past</span></p></div>' +
       '<p>' + (saved ? 'You sat with ' + (saved === 1 ? 'one moment' : saved + ' moments') + '. Your answers and this balance are saved in your log.' : 'No answers this time, and that is fine. The balance is saved in your log.') + '</p><p class="rv-night">Sleep well.</p></div>' +
       '<div class="rv-foot two"><button type="button" class="pill-btn tonal" id="rv-tolog">See the log</button><button type="button" class="pill-btn" id="rv-finish">Done</button></div>';
     if (RV.fold) { RV.fold = false; foldNight(); }
@@ -2517,13 +2659,13 @@
     });
     return '<svg class="rv-week st-week" width="132" height="30" viewBox="0 0 132 30" role="img" aria-label="Tonight’s star on your week is closed">' + svg + '</svg>';
   }
-  // The day's balance bar folds into a point of light that rises into tonight's star, and the star takes its ring
+  // A point of light leaves the night's moon and rises into tonight's star, and the star takes its ring
   function foldNight() {
-    var wrap = $('rv-body').querySelector('.rv-closed'), bar = wrap && wrap.querySelector('.bal-bar'), star = wrap && wrap.querySelector('.rv-tonight');
+    var wrap = $('rv-body').querySelector('.rv-closed'), bar = wrap && wrap.querySelector('.cl-moon'), star = wrap && wrap.querySelector('.rv-tonight');
     if (!bar || !star || !canMove(bar)) { return; }
     var ring = star.querySelector('.rv-ring'), wr = wrap.getBoundingClientRect(), b = bar.getBoundingClientRect(), t = star.getBoundingClientRect();
     move(ring, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 0, transform: 'scale(.4)' }], { duration: 1500, fill: 'none' });
-    move(bar, [{ transform: 'scaleX(1)', opacity: 1 }, { transform: 'scaleX(0)', opacity: 0 }], { duration: 460, delay: 650, fill: 'forwards' });
+    move(bar, [{ transform: 'scale(1)' }, { transform: 'scale(1.08)', offset: 0.3 }, { transform: 'scale(.9)', offset: 0.7 }, { transform: 'scale(1)' }], { duration: 760, delay: 600, fill: 'none' });
     var dot = document.createElement('span');
     dot.className = 'rv-spark';
     dot.style.left = (b.left - wr.left + b.width / 2 - 5) + 'px'; dot.style.top = (b.top - wr.top + b.height / 2 - 5) + 'px';
@@ -2534,6 +2676,10 @@
     move(star, [{ transform: 'scale(1)' }, { transform: 'scale(1.9)', offset: 0.45 }, { transform: 'scale(1)' }], { duration: 620, delay: 1520, fill: 'none' });
     move(ring, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 520, delay: 1500, fill: 'none' });
   }
+  // The Log (version 25): a week of small moons on top, then one tidy row per night (its moon, the night, when it was
+  // closed, how many answers and the two numbers). Tap a night to open its answers: each shows the moment in one quiet
+  // line, the question small, and your answer. The newest night starts open.
+  var logOpen = null;
   function renderLog() {
     var body = $('rv-body'), nights = {}, keys;
     DB.reviews.forEach(function (r) { if (r.deleted_at) { return; } var n = nights[r.day] = nights[r.day] || { items: [] }; if (!n.review || ms(r.updated_at) > ms(n.review.updated_at)) { n.review = r; } });
@@ -2541,33 +2687,70 @@
     keys = Object.keys(nights).sort().reverse();
     $('rv-sub').textContent = keys.length ? (keys.length === 1 ? '1 night' : keys.length + ' nights') + ' reflected' : 'Your nights, one at a time';
     if (!keys.length) {
-      body.innerHTML = '<div class="empty rv-empty"><p>Each night you close in Reflections is kept here, with what you chose and what you wrote.</p></div>';
+      body.innerHTML = '<div class="empty rv-empty"><p>Each night you close in Reflections is kept here, with its moon and what you wrote.</p></div>';
       return;
     }
-    var html = '<div class="rv-log">';
+    if (!logOpen) { logOpen = {}; logOpen[keys[0]] = true; }
+    var today = reviewDay(), week = '', label = [];
+    for (var i = 6; i >= 0; i--) {
+      var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i), wk = dayKey(d), wr = nights[wk] && nights[wk].review;
+      week += '<span class="lw-day' + (i === 0 ? ' today' : '') + '">' + (wr ? miniMoon(wr.future || 0, wr.past || 0, 32) : '<span class="lw-none"></span>') + '<span class="lw-d">' + WEEKDAYS[d.getDay()].charAt(0) + '</span></span>';
+      label.push(WEEKDAYS[d.getDay()] + (wr ? ' closed, ' + (wr.future || 0) + ' to ' + (wr.past || 0) : ' not closed'));
+    }
+    var html = '<div class="lw" role="img" aria-label="' + esc('This week: ' + label.join('; ')) + '">' + week + '</div><div class="lg">';
     keys.forEach(function (k) {
-      var n = nights[k], day = keyDate(k);
+      var n = nights[k], day = keyDate(k), r = n.review, count = n.items.length, open = count && logOpen[k];
       n.items.sort(function (a, b) { return ms(a.at) - ms(b.at); });
-      html += '<section class="rv-card" aria-label="' + esc(nightName(day)) + '"><div class="rv-card-head"><h2>' + esc(nightName(day)) + '</h2>' + (n.review ? '<span>Closed at ' + esc(closedAt(n.review)) + '</span>' : '') + '</div>' +
-        (n.review ? balanceBlock(n.review.future || 0, n.review.past || 0, true) : '');
-      n.items.forEach(function (r) {
-        var K = KINDS[r.entry_kind] || KINDS.gratitude;
-        html += '<div class="rv-log-item" style="--c:' + K.color + '"><span class="rv-meta"><b>' + esc(K.label) + '</b></span><p class="rv-was">' + esc(r.entry_text) + '</p><p class="rv-ask">' + esc(r.question) + '</p><p class="rv-ans">' + esc(r.text) + '</p></div>';
-      });
-      if (!n.items.length) { html += '<p class="rv-none">Closed without answers.</p>'; }
+      html += '<section class="lg-night' + (open ? ' open' : '') + '" aria-label="' + esc(nightName(day)) + '">' +
+        '<button type="button" class="lg-head" data-night="' + k + '" aria-expanded="' + (open ? 'true' : 'false') + '"' + (count ? '' : ' disabled') + '>' +
+          (r ? miniMoon(r.future || 0, r.past || 0, 40) : '<span class="lw-none big"></span>') +
+          '<span class="lg-t"><b>' + esc(nightName(day)) + '</b><span>' + (r ? 'Closed at ' + esc(closedAt(r)) + ' · ' : '') + (count ? (count === 1 ? '1 answer' : count + ' answers') : 'No answers') + '</span></span>' +
+          (r ? '<span class="lg-n" aria-label="' + (r.future || 0) + ' future, ' + (r.past || 0) + ' past"><b class="f">' + (r.future || 0) + '</b><i>·</i><b class="p">' + (r.past || 0) + '</b></span>' : '') +
+          (count ? '<span class="msr lg-go" aria-hidden="true">' + iconSvg('chevron_right') + '</span>' : '') +
+        '</button>';
+      if (open) {
+        html += '<div class="lg-body">' + n.items.map(function (x) {
+          var K = KINDS[x.entry_kind] || KINDS.gratitude;
+          return '<div class="lg-a" style="--c:' + K.color + '"><p class="lg-e"><i aria-hidden="true"></i><span><b>' + esc(K.label) + '</b> ' + esc(x.entry_text) + '</span></p><p class="lg-q">' + esc(x.question) + '</p><p class="lg-ans">' + esc(x.text) + '</p></div>';
+        }).join('') + '</div>';
+      }
       html += '</section>';
     });
     body.innerHTML = html + '</div>';
   }
+  $('rv-body').addEventListener('click', function (e) {
+    var h = e.target.closest('.lg-head[data-night]');
+    if (!h || h.disabled) { return; }
+    var k = h.getAttribute('data-night');
+    logOpen = logOpen || {};
+    logOpen[k] = !logOpen[k];
+    var y = $('rv-body').scrollTop;
+    renderLog();
+    $('rv-body').scrollTop = y;
+    var sec = $('rv-body').querySelector('.lg-head[data-night="' + k + '"]');
+    var b = sec && sec.parentNode.querySelector('.lg-body');
+    if (b) { Array.prototype.forEach.call(b.children, function (el, i) { rise(el, i * 60, 8); }); }
+  });
   function fitReviewText() { var t = $('rv-text'); if (!t) { return; } t.style.height = 'auto'; t.style.height = Math.min(220, Math.max(84, t.scrollHeight)) + 'px'; }
   function keepDraft() { var t = $('rv-text'), e = RV.queue[RV.i]; if (t && e && RV.step === 'step') { RV.drafts[e.id] = t.value; } }
+  // Back inside Reflections (version 25): every pick, step and tab change you tap adds its own back step, so back undoes
+  // them one at a time (the last pick first, then the one before; the previous question; Tonight from Log) and only then
+  // opens the eclipse. Steps are only ever added inside a tap (Chrome skips the others); finishing a night drops them.
+  function rvStep(undo, tab) {
+    var f = function () { if (current === 'review') { undo(); } };
+    f.rv = true; f.tab = tab || null;
+    pushLayer(f);
+  }
+  function rvTrim() { var n = 0; for (var i = layers.length - 1; i >= 0 && layers[i].rv; i--) { n++; } popLayers(n); }
   function reviewNext(save) {
     var e = RV.queue[RV.i], t = $('rv-text');
     var text = t ? String(t.value || '').trim() : '';
     if (save && text) { saveReflection(e, text); RV.saved[e.id] = true; }
     delete RV.drafts[e.id];
+    var was = RV.i;
     RV.i++;
-    if (RV.i >= RV.queue.length) { RV.step = 'done'; RV.review = closeDay(RV.day); RV.fold = true; }
+    if (RV.i >= RV.queue.length) { RV.step = 'done'; RV.review = closeDay(RV.day); RV.fold = true; rvTrim(); }
+    else { rvStep(function () { keepDraft(); RV.step = 'step'; RV.i = was; renderReview(); $('rv-body').scrollTop = 0; }); }
     renderReview();
     $('rv-body').scrollTop = 0;
     var nt = $('rv-text'); if (nt && !reduceMotion) { setTimeout(function () { try { nt.focus({ preventScroll: true }); } catch (err) {} }, 60); }
@@ -2580,8 +2763,12 @@
   $('rv-tabs').addEventListener('click', function (e) {
     var b = e.target.closest('[data-tab]');
     if (!b || RV.step === 'step') { return; }
+    var to = b.getAttribute('data-tab'), from = RV.tab, top = layers[layers.length - 1];
+    if (to === from) { return; }
     if (RV.step === 'done') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; }
-    RV.tab = b.getAttribute('data-tab');
+    RV.tab = to;
+    // going back to the tab you came from takes its step away; anything else adds one
+    if (top && top.rv && top.tab === to) { popLayer(); } else { rvStep(function () { RV.tab = from; renderReview(); $('rv-body').scrollTop = 0; }, from); }
     if (RV.tab === 'tonight') { moonPlay = true; moonDelay = 60; }
     renderReview();
     $('rv-body').scrollTop = 0;
@@ -2591,6 +2778,7 @@
     if (it) {
       var id = it.getAttribute('data-id');
       if (RV.picked[id]) { delete RV.picked[id]; } else { RV.picked[id] = true; }
+      rvStep(function () { if (RV.step !== 'pick') { return; } if (RV.picked[id]) { delete RV.picked[id]; } else { RV.picked[id] = true; } renderReview(); });
       it.setAttribute('aria-pressed', String(!!RV.picked[id]));
       var n = Object.keys(RV.picked).length, b = $('rv-start');
       b.disabled = !n; b.textContent = n ? 'Reflect on ' + (n === 1 ? 'this one' : n) : 'Pick a few moments';
@@ -2603,6 +2791,7 @@
       if (!RV.queue.length) { return; }
       RV.i = 0; RV.step = 'step'; RV.saved = {};
       RV.review = closeDay(RV.day);
+      rvStep(function () { keepDraft(); RV.step = 'pick'; renderReview(); $('rv-body').scrollTop = 0; });
       var begin = function () {
         RV.gathering = false;
         if (current !== 'review' || RV.step !== 'step') { return; }
@@ -2615,10 +2804,15 @@
       if (gather()) { RV.gathering = true; setTimeout(begin, 520); } else { begin(); }
     } else if (id2 === 'rv-next') { reviewNext(true); }
     else if (id2 === 'rv-skip') { reviewNext(false); }
-    else if (id2 === 'rv-prev') { keepDraft(); RV.i = Math.max(0, RV.i - 1); renderReview(); }
+    else if (id2 === 'rv-prev') {
+      // the arrow does what back does
+      var tp = layers[layers.length - 1];
+      if (tp && tp.rv) { try { history.back(); } catch (err) {} } else { keepDraft(); RV.i = Math.max(0, RV.i - 1); renderReview(); }
+    }
     else if (id2 === 'rv-finish' || id2 === 'rv-tolog') {
       RV.step = 'pick'; RV.picked = {}; RV.saved = {}; RV.drafts = {};
       RV.tab = id2 === 'rv-tolog' ? 'log' : 'tonight';
+      if (RV.tab === 'log') { rvStep(function () { RV.tab = 'tonight'; renderReview(); $('rv-body').scrollTop = 0; }, 'tonight'); }
       renderReview(); $('rv-body').scrollTop = 0;
     }
   });
@@ -2629,7 +2823,7 @@
     var br = body.getBoundingClientRect(), target = br.top + 68, picked = [], others = [];
     Array.prototype.forEach.call(body.querySelectorAll('.rv-item'), function (el) { (el.getAttribute('aria-pressed') === 'true' ? picked : others).push(el); });
     if (!picked.length) { return false; }
-    body.querySelectorAll('.bal, .rv-lead, .rv-foot').forEach(function (el) { others.push(el); });
+    body.querySelectorAll('.moonbal, .rv-lead, .rv-foot').forEach(function (el) { others.push(el); });
     others.forEach(function (el) { move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards', easing: 'ease' }); });
     picked.forEach(function (el, j) {
       var dy = target - el.getBoundingClientRect().top + j * 7;
@@ -2696,9 +2890,32 @@
     $('st-label').textContent = s.count ? (s.count === 1 ? 'day in a row' : 'days in a row') : 'Start a streak';
     $('st-note').textContent = streakNote(s);
     // In the evening, a nudge to close the day (once there is something to reflect on)
-    var h = new Date().getHours(), rd = reviewDay();
-    $('nav-close').hidden = !((h >= 18 || h < 4) && !reviewFor(dayKey(rd)) && dayEntries(rd).length);
+    var rd = reviewDay();
+    $('nav-close').hidden = !(closeWindow() && !reviewFor(dayKey(rd)) && dayEntries(rd).length);
   }
+  // When the "Close today in Reflections" button shows (version 25, a setting): from the chosen time (6:00 PM unless
+  // changed, kept on this phone as `still2-close-at`) until 4 AM, when the day turns over for Reflections.
+  var CLOSE_KEY = 'still2-close-at';
+  function closeAt() { var v = ''; try { v = localStorage.getItem(CLOSE_KEY) || ''; } catch (e) {} return /^\d\d:\d\d$/.test(v) ? v : '18:00'; }
+  function closeWindow() {
+    var d = new Date(), now = d.getHours() * 60 + d.getMinutes(), from = toMin(closeAt()), turn = 4 * 60;
+    return from >= turn ? (now >= from || now < turn) : (now >= from && now < turn);
+  }
+  function paintCloseAt() {
+    var at = closeAt(), label = remTimeLabel(at);
+    $('s-close-label').textContent = label;
+    if ($('s-close-at').value !== at) { $('s-close-at').value = at; }
+    $('s-close-at').setAttribute('aria-label', 'Close the day from ' + label + '. Tap to change it.');
+    $('s-close-sub').textContent = 'The button to close today shows on the eclipse from ' + label + '.';
+  }
+  $('s-close-at').addEventListener('click', function () { var i = $('s-close-at'); if (i.showPicker) { try { i.showPicker(); } catch (err) {} } });
+  $('s-close-at').addEventListener('change', function () {
+    var v = hm($('s-close-at').value);
+    if (!/^\d\d:\d\d$/.test(v)) { paintCloseAt(); return; }
+    try { localStorage.setItem(CLOSE_KEY, v); } catch (e) {}
+    paintCloseAt();
+    toast('Close today shows from ' + remTimeLabel(v) + '.');
+  });
   $('nav-close').addEventListener('click', function () {
     if (!navOpen) { return; }
     if (RV.step !== 'step') { RV.tab = 'tonight'; }
@@ -2709,6 +2926,7 @@
   var EXPORT_KEY = 'still2-last-export';
   function paintSettings() {
     if (!$('s-local')) { return; }
+    paintCloseAt();
     var P = practiceStats();
     $('s-stats').innerHTML = '<span class="prof-head"><span class="prof-title">Your practice</span><span class="msr s-go">' + iconSvg('chevron_right') + '</span></span>' +
       '<span class="prof-nums"><span><b class="won">' + P.won + '</b>' + (P.won === 1 ? 'day won' : 'days won') + '</span><span><b>' + P.streak + '</b>day streak</span><span><b>' + P.logged + '</b>' + (P.logged === 1 ? 'day logged' : 'days logged') + '</span></span>';
@@ -2873,7 +3091,7 @@
   }
   function show(id) {
     if (id !== current && current === 'review') { leaveReview(); }
-    if (id !== 'write') { endThree(true); }
+    if (id !== 'write') { endCele(true); }
     if (id === 'review' && id !== current) { moonPlay = true; moonDelay = app.classList.contains('via-orb') ? 760 : 120; }
     current = id;
     Array.prototype.forEach.call(document.querySelectorAll('.page'), function (p) { p.classList.toggle('active', p.id === 'page-' + id); });

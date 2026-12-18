@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=24">
+<link rel="stylesheet" href="app.css?v=25">
 <style>
 /* Opening eclipse. The dark screen paints first, then the eclipse (STILL_ECLIPSE.boot()) fades in, with the sun and the lit
    edge of the rim turning once every 2s and the second layer of rays fading gently in and out. Only transform and opacity move,
@@ -62,7 +62,7 @@
   if (hand) { document.getElementById('boot').classList.add('hand'); }
 })();
 </script>
-<script src="eclipse.js?v=24"></script>
+<script src="eclipse.js?v=25"></script>
 <script>(function () {
   var b = document.getElementById('boot'), stage = b && b.querySelector('.b-stage');
   if (!stage || !window.STILL_ECLIPSE) { return; }
@@ -71,6 +71,13 @@
   requestAnimationFrame(function () { requestAnimationFrame(function () { b.classList.add('go'); }); });
 })();</script>
 <div id="app">
+  <svg class="defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <radialGradient id="c-corona" cx="50%" cy="50%" r="50%"><stop offset=".55" stop-color="#FFF4D6" stop-opacity=".9"/><stop offset=".63" stop-color="#F6D58A" stop-opacity=".38"/><stop offset=".8" stop-color="#EEC56C" stop-opacity=".09"/><stop offset="1" stop-color="#EEC56C" stop-opacity="0"/></radialGradient>
+      <radialGradient id="c-spark" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#FFFEF8"/><stop offset=".35" stop-color="#F6D58A" stop-opacity=".7"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>
+      <radialGradient id="mm-lit" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#FFF6DC"/><stop offset=".55" stop-color="#F6D58A"/><stop offset="1" stop-color="#C99A3E"/></radialGradient>
+    </defs>
+  </svg>
   <div id="stars" class="stars" aria-hidden="true"></div>
 
   <main id="pages">
@@ -109,17 +116,7 @@
           <button type="button" class="pill-btn kind-btn" id="w-listen-save">Save moment</button>
         </div>
       </div>
-      <div class="three" id="w-three" aria-hidden="true" hidden>
-        <span class="three-glow"></span>
-        <svg class="three-sky" viewBox="0 0 220 84" width="220" height="84" aria-hidden="true" focusable="false">
-          <path class="three-line" d="M30 56 L110 26 L190 50" fill="none" stroke="#F6D58A" stroke-width="1.2" stroke-linecap="round"></path>
-          <g class="three-star" style="--i:0"><circle class="three-halo" cx="30" cy="56" r="13" fill="#F6D58A"></circle><circle cx="30" cy="56" r="5" fill="#FFE9B3"></circle></g>
-          <g class="three-star" style="--i:1"><circle class="three-halo" cx="110" cy="26" r="13" fill="#F6D58A"></circle><circle cx="110" cy="26" r="5" fill="#FFE9B3"></circle></g>
-          <g class="three-star last" style="--i:2"><circle class="three-halo" cx="190" cy="50" r="15" fill="#F6D58A"></circle><path class="three-flare" d="M190 30 L192 48 L210 50 L192 52 L190 70 L188 52 L170 50 L188 48 Z" fill="#FFF8E6"></path><circle cx="190" cy="50" r="6" fill="#FFF8E6"></circle></g>
-        </svg>
-        <p class="three-title">Three for today.</p>
-        <p class="three-sub" id="w-three-sub"></p>
-      </div>
+      <div class="cele" id="w-cele" role="status" hidden></div>
     </section>
 
     <section class="page" id="page-gratitude" aria-label="Gratitude">
@@ -162,6 +159,7 @@
           <div class="s-card">
             <button type="button" class="s-row" id="s-account"><span class="msr s-icon">account_circle</span><span class="s-text"><span class="s-title">Account</span><span class="s-sub" id="s-account-sub"></span></span><span class="msr s-go">chevron_right</span></button>
             <button type="button" class="s-row" id="s-remind"><span class="msr s-icon">notifications</span><span class="s-text"><span class="s-title">Reminders</span><span class="s-sub" id="s-remind-sub"></span></span><span class="msr s-go">chevron_right</span></button>
+            <div class="s-row s-close"><span class="msr s-icon">bedtime</span><span class="s-text"><span class="s-title">Close the day</span><span class="s-sub" id="s-close-sub"></span></span><span class="s-time"><span class="s-time-label" id="s-close-label" aria-hidden="true"></span><input type="time" id="s-close-at"></span></div>
           </div>
         </section>
         <section class="s-group" aria-labelledby="s-journal">
@@ -220,6 +218,7 @@
               </g>
               <circle cx="120" cy="120" r="84" fill="none" stroke="#FFFFFF" stroke-width=".6" opacity=".08"/>
             </g>
+            <circle id="d-wave" cx="120" cy="120" r="84" fill="none" stroke="#EDE8FF" stroke-width="2" opacity="0"/>
             <circle id="d-sun-ring" cx="120" cy="10" r="6" fill="none" stroke="#F6D58A" stroke-width=".7" opacity=".5"/>
             <circle id="d-sun" cx="120" cy="10" r="2.8" fill="#F6D58A"/>
           </svg>
@@ -231,6 +230,7 @@
             <button type="button" class="row-btn" id="d-bell"><span class="row-l"><span class="msr">notifications</span>Bell at the end</span><span class="row-val" id="d-bell-val">Singing bowl</span></button>
             <label class="row-vol"><span class="msr" aria-hidden="true">volume_down</span><span class="sr-only">Volume</span><input type="range" id="d-vol" min="0" max="100" step="1"><span class="msr" aria-hidden="true">volume_up</span></label>
           </div>
+          <div class="d-cele" id="d-cele" role="status" hidden><p class="d-cele-t" id="d-cele-t"></p><p class="d-cele-s" id="d-cele-s"></p></div>
         </div>
         <button type="button" class="big-btn" id="d-run">Begin</button>
       </div>
@@ -407,19 +407,21 @@
     </div>
   </div>
 
-  <div class="sheet" id="sheet-plus" aria-hidden="true">
+  <div class="sheet bubble" id="sheet-plus" aria-hidden="true">
     <div class="scrim" data-close></div>
     <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="plus-title">
-      <div class="sheet-head"><span class="plus-tag big">Still Plus</span><button type="button" class="icon-btn" data-close aria-label="Close"><span class="msr">close</span></button></div>
+      <div class="plus-head"><span class="plus-tag big">Still Plus</span><button type="button" class="icon-btn" data-close aria-label="Close"><span class="msr">close</span></button></div>
       <h2 class="plus-title" id="plus-title">Make Still yours</h2>
       <p class="plus-lead">Shape the practice around your own life.</p>
       <ul class="plus-list">
-        <li><span class="msr">edit</span><span><b>Your own categories</b>Track what matters to you, like “Impatient” or “Comparing”, each with its own colour.</span></li>
-        <li><span class="msr">psychology</span><span><b>Your own questions</b>Choose what Write asks you, and what your check-ins ask through the day.</span></li>
+        <li><span class="msr">edit</span><span><b>Your own categories</b>Track what matters to you, like “Impatient” or “Comparing”.</span></li>
+        <li><span class="msr">psychology</span><span><b>Your own questions</b>Choose what Write and your check-ins ask.</span></li>
         <li><span class="msr">palette</span><span><b>Colours and the eclipse</b>Pick the look that feels like yours.</span></li>
       </ul>
-      <button type="button" class="pill-btn wide" id="plus-go">Join the waitlist</button>
-      <button type="button" class="text-btn" data-close>Not now</button>
+      <div class="plus-actions">
+        <button type="button" class="text-btn" data-close>Not now</button>
+        <button type="button" class="pill-btn sm" id="plus-go">Join the waitlist</button>
+      </div>
     </div>
   </div>
 
@@ -434,8 +436,8 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="icons.js?v=24"></script>
-<script src="vendor/supabase.js?v=24"></script>
-<script src="app.js?v=24"></script>
+<script src="icons.js?v=25"></script>
+<script src="vendor/supabase.js?v=25"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
