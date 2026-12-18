@@ -61,6 +61,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .round-btn { width: 56px; height: 56px; display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: 9999px; background: var(--surface-hi); color: #E5DEFF; cursor: pointer; transition: background-color 200ms ease, border-radius 300ms var(--ease); }
 .pill-btn { min-height: 56px; padding: 0 28px; border: none; border-radius: 9999px; background: var(--primary); color: var(--on-primary); font-weight: 600; font-size: 15px; cursor: pointer; }
 .pill-btn:disabled { opacity: .5; }
+#rv-start { transition: opacity 240ms ease; }
 .pill-btn.wide { width: 100%; }
 .pill-btn.tonal { background: var(--surface-hi); color: #E5DEFF; }
 .pill-btn.gold { background: var(--gold); color: #3F2D00; }
@@ -153,6 +154,9 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .empty p { margin: 0; font: 400 20px/1.4 var(--serif); color: var(--on-2); }
 /* master your mind */
 .chips { display: flex; gap: 8px; padding: 16px 16px 6px; overflow-x: auto; scrollbar-width: none; flex: none; }
+/* category colour flash (version 26): the wash sits behind the chips and the line */
+.m-wash { position: absolute; left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%; opacity: 0; pointer-events: none; z-index: 0; }
+#m-chips { position: relative; z-index: 1; }
 .chips::-webkit-scrollbar { display: none; }
 .chips.wrap { flex-wrap: wrap; padding: 4px 0 0; overflow: visible; }
 .chip { flex: none; min-height: 40px; padding: 0 14px 0 12px; display: inline-flex; align-items: center; gap: 8px; border-radius: 12px; border: 1px solid #3A3552; background: transparent; color: var(--on-2); font-size: 14px; font-weight: 500; cursor: pointer; transition: background-color 200ms ease, border-color 200ms ease; }
@@ -213,6 +217,9 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .tl-item::before { content: ''; position: absolute; inset: 2px -10px 2px 62px; border-radius: 16px; background: #221F35; opacity: 0; transition: opacity 200ms ease; z-index: -1; }
 .tl-item.holding { transform: scale(.985); transition: opacity 360ms ease, transform 420ms var(--ease); }
 .tl-item.holding::before { opacity: 1; transition: opacity 420ms ease; }
+/* hold locks on (version 26): a ring closes in on the star; the entry dims under the bubble while it is open */
+.hold-ring { position: absolute; left: calc(var(--x, 36px) - 11px); top: 9px; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--c, #C8BBFF); box-shadow: 0 0 10px color-mix(in srgb, var(--c, #C8BBFF) 45%, transparent); opacity: 0; pointer-events: none; z-index: 2; }
+.tl-item.edit-src { opacity: .35; transition: opacity 220ms ease; }
 .tl-item:focus-visible { outline: none; }
 .tl-item:focus-visible::before { opacity: 1; box-shadow: inset 0 0 0 2px var(--primary); }
 .sheet.bubble .scrim { background: rgba(6, 4, 14, .28); }
@@ -268,7 +275,8 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .stat-none { margin-top: 4px !important; font-size: 13px !important; color: var(--muted) !important; }
 .stat-top span:last-child { font-size: 13px; color: var(--on-2); }
 .stat-bar { height: 4px; border-radius: 9999px; background: #29263A; overflow: hidden; }
-.stat-bar i { display: block; height: 100%; border-radius: 9999px; background: var(--c); }
+.stat-bar i { display: block; height: 100%; border-radius: 9999px; background: var(--c); transform-origin: 0 50%; }
+.pp-bars.wait .stat-bar i { transform: scaleX(0); }
 .soon { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 40px 28px; }
 .soon-icon { font-size: 40px; color: #F2A7BD; }
 .soon h2 { margin: 0; font: 400 26px/1.2 var(--serif); }
@@ -276,9 +284,10 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .tag { align-self: flex-start; padding: 4px 10px; border-radius: 9999px; background: #2A2640; color: var(--on-2); font-size: 12px; font-weight: 500; }
 
 /* reflections */
-.rv-tabs { gap: 24px; margin: 12px 24px 0; padding: 0; border-bottom: 1px solid var(--line); overflow: visible; }
-.rv-tabs .chip { min-height: 48px; padding: 0 2px; border: none; border-radius: 0; background: transparent; color: var(--muted); box-shadow: inset 0 -2px 0 transparent; transition: color 200ms ease, box-shadow 240ms var(--ease); }
-.rv-tabs .chip[aria-pressed="true"] { background: transparent; color: #F1ECFF; box-shadow: inset 0 -2px 0 var(--primary); }
+.rv-tabs { position: relative; gap: 24px; margin: 12px 24px 0; padding: 0; border-bottom: 1px solid var(--line); overflow: visible; }
+.rv-tabs .chip { min-height: 48px; padding: 0 2px; border: none; border-radius: 0; background: transparent; color: var(--muted); transition: color 240ms ease; }
+.rv-tabs .chip[aria-pressed="true"] { background: transparent; color: #F1ECFF; }
+.rv-uline { position: absolute; left: 0; bottom: -1px; width: 100px; height: 2px; border-radius: 2px; background: var(--primary); transform: scaleX(0); transform-origin: 0 50%; transition: transform 380ms var(--ease); pointer-events: none; }
 .bal { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 2px; padding: 14px 8px 4px; }
 .bal-nums { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
 .bal-nums span { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
@@ -315,11 +324,17 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .review::-webkit-scrollbar { display: none; }
 .rv-lead { margin: 14px 8px 14px; font: 400 19px/1.35 var(--serif); color: var(--on-2); }
 .rv-list { display: flex; flex-direction: column; padding-bottom: 12px; border-top: 1px solid var(--line); }
-.rv-item { width: 100%; display: flex; align-items: flex-start; gap: 14px; padding: 16px 8px; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--on); text-align: left; cursor: pointer; transition: background-color 200ms ease; }
-.rv-item[aria-pressed="true"] { background: color-mix(in srgb, var(--c) 8%, transparent); }
-.rv-tick { flex: none; width: 24px; height: 24px; margin-top: 1px; display: flex; align-items: center; justify-content: center; border: 2px solid #4A4566; border-radius: 50%; color: transparent; transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease; }
-.rv-tick svg { width: 16px; height: 16px; fill: currentColor; }
-.rv-item[aria-pressed="true"] .rv-tick { background: var(--c); border-color: var(--c); color: #100E1B; }
+.rv-item { position: relative; isolation: isolate; width: 100%; display: flex; align-items: flex-start; gap: 14px; padding: 16px 8px; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--on); text-align: left; cursor: pointer; }
+/* picking a moment (version 26): the row's tint sweeps across, the circle fills with the colour, the tick pops in */
+.rv-item::before { content: ''; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--c) 8%, transparent); transform: scaleX(0); transform-origin: 0 50%; opacity: 0; transition: transform 460ms var(--ease), opacity 220ms ease; pointer-events: none; }
+.rv-item[aria-pressed="true"]::before { transform: none; opacity: 1; }
+.rv-tick { position: relative; flex: none; width: 24px; height: 24px; margin-top: 1px; display: flex; align-items: center; justify-content: center; border: 2px solid #4A4566; border-radius: 50%; color: #100E1B; }
+.rv-fill { position: absolute; inset: -2px; border-radius: 50%; background: var(--c); transform: scale(0); opacity: 0; transition: transform 380ms cubic-bezier(.2, 1.4, .4, 1), opacity 160ms ease; }
+.rv-tick svg { position: relative; width: 16px; height: 16px; fill: currentColor; transform: scale(.4); opacity: 0; transition: transform 260ms var(--ease), opacity 160ms ease; }
+.rv-item[aria-pressed="true"] .rv-fill { transform: none; opacity: 1; }
+.rv-item[aria-pressed="true"] .rv-tick svg { transform: none; opacity: 1; transition: transform 300ms cubic-bezier(.2, 1.4, .4, 1) 150ms, opacity 200ms ease 150ms; }
+.rv-burst { position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--c); opacity: 0; pointer-events: none; }
+.rv-bt { display: inline-block; }
 .rv-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .rv-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
 .rv-meta b { font-weight: 600; color: var(--c); }
@@ -396,6 +411,15 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .moon { width: 64px; height: 64px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 50%; background: #0A0912; color: #EDE8FF; cursor: pointer; }
 .moon .msr { font-size: 26px; }
 .orb-label { margin-top: 9px; width: 130px; text-align: center; font-size: 13px; font-weight: 500; letter-spacing: .01em; color: #CFC8E4; }
+/* closing the eclipse (version 26): the moons drift home into it one by one (Write first, then round), then it
+   shrinks into its corner and your screen comes back */
+#app.nav-gather .orb { transform-origin: 32px 32px; transform: translate(var(--gx), var(--gy)) scale(.2); opacity: 0; transition: transform 460ms cubic-bezier(.5, 0, .75, 0) var(--gdelay), opacity 160ms ease calc(var(--gdelay) + 300ms); }
+#app.nav-gather .orb-label, #app.nav-gather #nav-streak, #app.nav-gather #nav-settings, #app.nav-gather #nav-hint, #app.nav-gather #nav-close { opacity: 0; transition: opacity 180ms ease; }
+#app.nav-gather #nav { transition: opacity 320ms ease 480ms; }
+#app.nav-gather #eclipse { transition: transform 620ms var(--ease) 420ms, opacity 600ms ease; }
+#app.nav-gather .ecl-big { transition: opacity 400ms ease 560ms; }
+#app.nav-gather .ecl-small { transition: opacity 360ms ease 620ms; }
+#app.nav-gather #pages { transition: opacity 380ms ease 520ms, transform 460ms var(--ease) 520ms; }
 #nav-hint { position: absolute; left: 0; right: 0; margin: 0; text-align: center; font-size: 13px; color: var(--faint); }
 #nav-settings { position: absolute; top: calc(var(--top) + 14px); right: 14px; color: #CFC8E4; }
 /* the streak, top left of the open eclipse */
@@ -405,6 +429,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .st-num:empty { display: none; }
 .st-label { font-size: 13px; color: var(--on-2); }
 .st-week { display: block; overflow: visible; }
+.st-week .ws, .st-week .ws-ring { transform-box: fill-box; transform-origin: center; }
 .st-note { margin: 0; font-size: 12px; color: var(--muted); }
 .st-todo { animation: todo 2.4s ease-in-out infinite; }
 @keyframes todo { 50% { opacity: .35; } }

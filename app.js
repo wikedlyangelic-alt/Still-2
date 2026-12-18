@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 25; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 26; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -858,6 +858,7 @@
     try { if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); } } catch (e) {}
     if (!fromBack) { popLayer(); }
     if (id === 'sheet-plus') { plusClosed(); }
+    if (id === 'sheet-edit') { Array.prototype.forEach.call(document.querySelectorAll('.edit-src'), function (el) { el.classList.remove('edit-src'); }); }
   }
   Array.prototype.forEach.call(document.querySelectorAll('.sheet [data-close]'), function (el) {
     el.addEventListener('click', function () { closeSheet(el.closest('.sheet').id); });
@@ -874,6 +875,20 @@
   }
   // a block rises a little and fades in
   function rise(el, delay, dist) { return move(el, [{ opacity: 0, transform: 'translateY(' + (dist || 12) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 440, delay: delay || 0 }); }
+  // a number counts up from zero, easing out (text only); fmt turns the number into the words shown
+  function countUp(el, to, delay, dur, fmt) {
+    if (!el || !canMove(el) || !(to > 0)) { return; }
+    fmt = fmt || String;
+    var t0 = performance.now() + (delay || 0);
+    el.textContent = fmt(0);
+    var step = function (t) {
+      if (!el.isConnected) { return; }
+      var k = Math.min(1, Math.max(0, (t - t0) / dur));
+      el.textContent = fmt(k >= 1 ? to : Math.round(to * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) { requestAnimationFrame(step); }
+    };
+    requestAnimationFrame(step);
+  }
 
   /* ---------- stars ---------- */
   function sprinkle(el, n, seed) {
@@ -1536,14 +1551,41 @@
     });
     $('m-chips').innerHTML = html;
   }
+  // Tapping a category (version 26): its colour washes out from the chip across the screen, the line takes its
+  // colour, and its entries rise in along the line behind a comet of light.
   $('m-chips').addEventListener('click', function (e) {
     var b = e.target.closest('[data-kind]');
     if (!b) { return; }
-    mFilter = b.getAttribute('data-kind');
+    var k = b.getAttribute('data-kind');
+    if (k === mFilter) { return; }
+    var r = b.getBoundingClientRect();
+    mFilter = k;
     renderMind();
+    $('m-scroll').scrollTop = 0;
+    mTL.update();
+    flashKind(r, k);
+    mTL.intro(240);
   });
+  function flashKind(r, k) {
+    var w = $('m-wash'), page = $('page-mind'), c = KINDS[k] ? KINDS[k].color : '#C8BBFF';
+    if (!canMove(w)) { return; }
+    var pr = page.getBoundingClientRect();
+    w.style.left = (r.left - pr.left + r.width / 2 - 60).toFixed(0) + 'px'; w.style.top = (r.top - pr.top + r.height / 2 - 60).toFixed(0) + 'px';
+    w.style.background = 'radial-gradient(circle, ' + c + '5C 0%, ' + c + '26 40%, transparent 70%)';
+    w.getAnimations().forEach(function (a) { a.cancel(); });
+    move(w, [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'scale(3)', offset: 0.3 }, { opacity: 0, transform: 'scale(9)' }], { duration: 1100, fill: 'none' });
+    move($('m-chips').querySelector('[data-kind="' + k + '"]'), [{ transform: 'scale(.92)' }, { transform: 'scale(1.04)', offset: 0.5 }, { transform: 'none' }], { duration: 360, fill: 'none' });
+  }
+  // the line and its light take the category's colour (lavender for All)
+  function tintMindLine() {
+    var tl = $('m-tl'), c = mFilter !== 'all' && KINDS[mFilter] ? KINDS[mFilter].color : '';
+    if (!c) { ['--lit', '--lit-soft', '--head', '--head-glow'].forEach(function (p) { tl.style.removeProperty(p); }); return; }
+    tl.style.setProperty('--lit', hexMix(c, '#FFFFFF', 0.25)); tl.style.setProperty('--lit-soft', rgba(c, 0.3));
+    tl.style.setProperty('--head', hexMix(c, '#FFFFFF', 0.75)); tl.style.setProperty('--head-glow', rgba(c, 0.5));
+  }
   function renderMind() {
     renderChips();
+    tintMindLine();
 
     var list = live(DB.mind).filter(function (m) { return mFilter === 'all' || m.kind === mFilter; });
     var groups = groupByDay(list);
@@ -1606,18 +1648,35 @@
 
   // Hold an entry in Gratitude or Master your Mind to edit it
   var hold = null, editing = null, editKind = null, editAt = null;
-  function cancelHold() { if (!hold) { return; } clearTimeout(hold.t1); clearTimeout(hold.t2); hold.el.classList.remove('holding'); hold = null; }
+  // Holding locks on (version 26): a ring closes in on the entry's star over the hold, the star flashes when it
+  // locks, and the bubble grows out of the star. Let go early and the ring goes.
+  function cancelHold() { if (!hold) { return; } clearTimeout(hold.t1); clearTimeout(hold.t2); hold.el.classList.remove('holding'); if (hold.ring) { hold.ring.remove(); } hold = null; }
+  function holdRing(el) {
+    if (!canMove(el)) { return null; }
+    var ring = document.createElement('span');
+    ring.className = 'hold-ring';
+    el.appendChild(ring);
+    move(ring, [{ opacity: 0, transform: 'scale(2.6)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 380, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards' });
+    return ring;
+  }
+  function holdLock(el, ring) {
+    move(el.querySelector('.tl-dot'), [{ transform: 'scale(1)' }, { transform: 'scale(2.2)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 420, fill: 'none' });
+    if (!ring) { return; }
+    var a = move(ring, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.9)' }], { duration: 420, easing: 'ease-out', fill: 'forwards' });
+    if (a) { a.onfinish = a.oncancel = function () { ring.remove(); }; } else { ring.remove(); }
+  }
   function watchHolds(tlEl, scrollEl) {
     tlEl.addEventListener('pointerdown', function (e) {
       var el = e.target.closest('.tl-item[data-id]');
       if (!el || (e.pointerType === 'mouse' && e.button !== 0)) { return; }
       cancelHold();
       hold = { el: el, x: e.clientX, y: e.clientY };
-      hold.t1 = setTimeout(function () { if (hold) { hold.el.classList.add('holding'); } }, 140);
+      hold.t1 = setTimeout(function () { if (hold) { hold.el.classList.add('holding'); hold.ring = holdRing(hold.el); } }, 140);
       hold.t2 = setTimeout(function () {
         if (!hold) { return; }
         var h = hold; hold = null;
         try { if (navigator.vibrate) { navigator.vibrate(12); } } catch (err) {}
+        holdLock(h.el, h.ring);
         openEdit(h.el.getAttribute('data-t'), h.el.getAttribute('data-id'), h.el);
         setTimeout(function () { h.el.classList.remove('holding'); }, 250);
       }, 520);
@@ -1728,14 +1787,17 @@
       setTimeout(function () { mwScrollTo(Math.max(0, mwList.indexOf(editKind)), false); }, 0);
     }
     // float the bubble up from the entry you held, kept high enough to clear the keyboard
-    var bub = $('edit-bubble'), ar = app.getBoundingClientRect(), top = 96, ox = 40;
+    // (version 26) it grows out of the entry's star, and the entry dims under the glass while it is open
+    var bub = $('edit-bubble'), ar = app.getBoundingClientRect(), top = 96, ox = 40, oy = 20;
     if (anchor) {
-      var r = anchor.getBoundingClientRect();
+      var r = anchor.getBoundingClientRect(), dot = anchor.querySelector('.tl-dot'), dr = dot ? dot.getBoundingClientRect() : null;
       top = Math.round(Math.max(64, Math.min(r.top - ar.top - 8, ar.height * 0.34)));
       ox = Math.round((parseFloat(anchor.style.getPropertyValue('--x')) || 36) - 14);
+      if (dr && dr.width) { ox = Math.round(dr.left + dr.width / 2 - ar.left - 14); oy = Math.round(dr.top + dr.height / 2 - ar.top - top); }
+      anchor.classList.add('edit-src');
     }
     bub.style.top = top + 'px';
-    bub.style.transformOrigin = ox + 'px 20px';
+    bub.style.transformOrigin = ox + 'px ' + oy + 'px';
     openSheet('sheet-edit');
     fitEditText();
   }
@@ -2336,6 +2398,7 @@
 
   // Patterns
   function renderPatterns() {
+    if (barsIO) { barsIO.disconnect(); barsIO = null; }
     var since = startOfDay(new Date()); since.setDate(since.getDate() - 6);
     var c = {}, days = {};
     COUNT_KINDS.forEach(function (k) { c[k] = 0; });
@@ -2352,11 +2415,72 @@
     var html = practiceHtml(P);
     html += '<p class="pp-week">This week</p>';
     html += '<section class="card"><h2>Days the future won</h2><p>' + (logged.length ? 'You chose the future more than you repeated the past on ' + won + ' of the ' + plural(logged.length, 'day') + ' you logged something this week.' : 'Log a few moments and this fills in.') + '</p></section>';
-    html += '<section class="card"><h2>What you logged</h2>' + rows.map(function (r) {
-      return '<div class="stat" style="--c:' + r[2] + '"><div class="stat-top"><span>' + esc(r[0]) + '</span><span>' + plural(r[1], 'time') + '</span></div><div class="stat-bar"><i style="width:' + Math.round(r[1] / max * 100) + '%"></i></div></div>';
+    // the bars wait empty until you can see them, then fill (playBars); only when the screen has just opened
+    var wait = patAnim && rows.length && canMove($('p-body')) && 'IntersectionObserver' in window;
+    html += '<section class="card pp-bars' + (wait ? ' wait' : '') + '"><h2>What you logged</h2>' + rows.map(function (r) {
+      return '<div class="stat" style="--c:' + r[2] + '"><div class="stat-top"><span>' + esc(r[0]) + '</span><span class="stat-n" data-to="' + r[1] + '">' + plural(wait ? 0 : r[1], 'time') + '</span></div><div class="stat-bar"><i style="width:' + Math.round(r[1] / max * 100) + '%"></i></div></div>';
     }).join('') + (!rows.length ? '<p>Nothing logged in the last seven days.</p>' : none.length ? '<p class="stat-none">None this week: ' + esc(none.join(', ')) + '</p>' : '') + '</section>';
     html += '<section class="card"><span class="tag">Coming in the next build</span><h2>Talk it through</h2><p>A counsellor that reads what keeps showing up in your entries and helps you work through it. It will listen and reflect back; it will not replace a therapist.</p></section>';
     $('p-body').innerHTML = html;
+    if (patAnim) { patAnim = false; playPatterns(patDelay); }
+  }
+  // Opening Patterns (version 26): Days you won rises and counts up, the streak follows and its week's stars light in
+  // turn, then the three totals rise and count up, then the week below. The bars in What you logged fill slowly from
+  // empty, one after another, while their counts tick up, once you can see them.
+  var patAnim = false, patDelay = 0, barsIO = null;
+  function playPatterns(delay) {
+    var body = $('p-body');
+    if (!canMove(body)) { return; }
+    var hero = body.querySelector('.pp-hero'), big = body.querySelector('.pp-big'), st = body.querySelector('.pp-streak');
+    move(hero, [{ opacity: 0, transform: 'translateY(26px)' }, { opacity: 1, transform: 'none' }], { duration: 620, delay: delay });
+    if (big) { countUp(big, parseInt(big.textContent, 10), delay + 80, 1000); }
+    move(st, [{ opacity: 0, transform: 'translateY(20px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: delay + 400 });
+    if (st) { popStars(st.querySelector('.st-week'), delay + 560, 90); }
+    var cells = body.querySelectorAll('.pp-grid > div');
+    move(body.querySelector('.pp-grid'), [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: delay + 1000, easing: 'ease' });
+    Array.prototype.forEach.call(cells, function (d, i) {
+      rise(d, delay + 1000 + i * 120, 18);
+      var b = d.querySelector('b'); if (b) { countUp(b, parseInt(b.textContent, 10), delay + 1000 + i * 120, 700); }
+    });
+    var after = false, j = 0, at = delay + 1300;
+    Array.prototype.forEach.call(body.children, function (el) {
+      if (el.classList.contains('pp-grid')) { after = true; return; }
+      if (!after) { return; }
+      rise(el, at + j * 90, 14);
+      el._at = performance.now() + at + j * 90 + 220;
+      j++;
+    });
+    var bars = body.querySelector('.pp-bars.wait');
+    if (barsIO) { barsIO.disconnect(); barsIO = null; }
+    if (bars) {
+      barsIO = new IntersectionObserver(function (es) {
+        if (!es.some(function (x) { return x.isIntersecting; })) { return; }
+        barsIO.disconnect(); barsIO = null;
+        playBars(bars, Math.max(0, (bars._at || 0) - performance.now()));
+      }, { threshold: 0.5 });
+      barsIO.observe(bars);
+    }
+  }
+  function playBars(card, delay) {
+    card.classList.remove('wait');
+    Array.prototype.forEach.call(card.querySelectorAll('.stat'), function (s, i) {
+      var at = delay + i * 170;
+      move(s.querySelector('.stat-bar i'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 1300, delay: at, easing: 'cubic-bezier(.25, .1, .2, 1)' });
+      var n = s.querySelector('.stat-n'), to = +n.getAttribute('data-to');
+      if (canMove(n)) { countUp(n, to, at, 1300, function (v) { return plural(v, 'time'); }); } else { n.textContent = plural(to, 'time'); }
+    });
+  }
+  // the week's stars pop in, left to right; today's last and biggest, then its ring if the day is closed
+  function popStars(svg, delay, gap) {
+    if (!svg || !canMove(svg)) { return; }
+    var gs = svg.querySelectorAll('.ws');
+    move(svg.querySelector('.wl'), [{ opacity: 0 }, { opacity: 0.38 }], { duration: 600, delay: delay - 30 });
+    Array.prototype.forEach.call(gs, function (g, i) {
+      var last = i === gs.length - 1;
+      move(g, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(' + (last ? 2 : 1.6) + ')', offset: 0.45 }, { opacity: 1, transform: 'scale(1)' }], { duration: 480, delay: delay + i * gap });
+    });
+    var ring = svg.querySelector('.ws-ring');
+    if (ring) { move(ring, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.3)', offset: 0.5 }, { opacity: 1, transform: 'scale(1)' }], { duration: 520, delay: delay + (gs.length - 1) * gap + 160 }); }
   }
 
   // The practice in numbers (version 21), at the top of Patterns and in Settings. A day is won when it holds more
@@ -2587,11 +2711,30 @@
     var diff = Math.round((startOfDay(new Date()) - startOfDay(day)) / 86400000);
     return (diff === 0 ? 'Today' : diff === 1 ? 'Last night' : WEEKDAYS[day.getDay()]) + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
   }
+  function startLabel(n) { return n ? 'Reflect on ' + (n === 1 ? 'this one' : n) : 'Pick a few moments'; }
   function closedAt(r) { var d = new Date(r.updated_at || r.at); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
-  function paintTabs() { Array.prototype.forEach.call($('rv-tabs').children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-tab') === RV.tab)); }); }
+  // Tabs glide (version 26): one underline moves under the tab you pick (transform only), and the page slides in from
+  // the side you went: Log from the right, Tonight from the left. Back between them glides too.
+  var ulTab = null, rvShownTab = null;
+  function paintTabs() {
+    var on = null;
+    Array.prototype.forEach.call($('rv-tabs').querySelectorAll('[data-tab]'), function (b) {
+      var is = b.getAttribute('data-tab') === RV.tab;
+      b.setAttribute('aria-pressed', String(is));
+      if (is) { on = b; }
+    });
+    var u = $('rv-uline');
+    if (!on || !on.offsetWidth) { return; }
+    var tr = 'translateX(' + on.offsetLeft + 'px) scaleX(' + (on.offsetWidth / 100).toFixed(3) + ')';
+    if (ulTab === RV.tab || ulTab === null) { u.style.transition = 'none'; u.style.transform = tr; void u.offsetWidth; u.style.transition = ''; }
+    else { u.style.transform = tr; }
+    ulTab = RV.tab;
+  }
   function renderReview() {
     if (RV.step !== 'pick' && (!RV.day || dayKey(RV.day) !== dayKey(reviewDay()))) { RV.step = 'pick'; RV.picked = {}; RV.drafts = {}; }
     if (RV.step === 'pick') { RV.day = reviewDay(); }
+    if (rvShownTab && rvShownTab !== RV.tab) { move($('rv-body'), [{ opacity: 0, transform: 'translateX(' + (RV.tab === 'log' ? 56 : -56) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 420 }); }
+    rvShownTab = RV.tab;
     paintTabs();
     $('rv-tabs').hidden = RV.step === 'step';
     if (RV.tab === 'log') { renderLog(); return; }
@@ -2610,11 +2753,11 @@
       html += '<p class="rv-lead">Tap the moments you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
       list.forEach(function (e) {
         var K = KINDS[e.kind], on = !!RV.picked[e.id];
-        html += '<button type="button" class="rv-item" data-id="' + esc(e.id) + '" aria-pressed="' + on + '" style="--c:' + K.color + '"><span class="rv-tick" aria-hidden="true">' + iconSvg('check') + '</span><span class="rv-main"><span class="rv-meta"><b>' + esc(K.label) + '</b> · ' + esc(timeLabel(new Date(e.at))) + (refl[e.id] ? '<span class="rv-badge">Reflected</span>' : '') + '</span><span class="rv-text">' + esc(e.text) + '</span></span></button>';
+        html += '<button type="button" class="rv-item" data-id="' + esc(e.id) + '" aria-pressed="' + on + '" style="--c:' + K.color + '"><span class="rv-tick" aria-hidden="true"><i class="rv-fill"></i>' + iconSvg('check') + '<i class="rv-burst"></i></span><span class="rv-main"><span class="rv-meta"><b>' + esc(K.label) + '</b> · ' + esc(timeLabel(new Date(e.at))) + (refl[e.id] ? '<span class="rv-badge">Reflected</span>' : '') + '</span><span class="rv-text">' + esc(e.text) + '</span></span></button>';
       });
       html += '</div>';
       var n = Object.keys(RV.picked).length;
-      html += '<div class="rv-foot"><button type="button" class="pill-btn wide" id="rv-start"' + (n ? '' : ' disabled') + '>' + (n ? 'Reflect on ' + (n === 1 ? 'this one' : n) : 'Pick a few moments') + '</button></div>';
+      html += '<div class="rv-foot"><button type="button" class="pill-btn wide" id="rv-start"' + (n ? '' : ' disabled') + '><span class="rv-bt">' + startLabel(n) + '</span></button></div>';
       body.innerHTML = html;
       if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
       return;
@@ -2780,8 +2923,16 @@
       if (RV.picked[id]) { delete RV.picked[id]; } else { RV.picked[id] = true; }
       rvStep(function () { if (RV.step !== 'pick') { return; } if (RV.picked[id]) { delete RV.picked[id]; } else { RV.picked[id] = true; } renderReview(); });
       it.setAttribute('aria-pressed', String(!!RV.picked[id]));
-      var n = Object.keys(RV.picked).length, b = $('rv-start');
-      b.disabled = !n; b.textContent = n ? 'Reflect on ' + (n === 1 ? 'this one' : n) : 'Pick a few moments';
+      var n = Object.keys(RV.picked).length, b = $('rv-start'), was = b.disabled;
+      b.disabled = !n; b.innerHTML = '<span class="rv-bt">' + startLabel(n) + '</span>';
+      // Picking a moment (version 26): the circle fills with the moment's colour (CSS), a ring bursts from it, the
+      // row's tint sweeps across, and the button's words roll to the new count
+      if (RV.picked[id]) {
+        move(it.querySelector('.rv-burst'), [{ opacity: 0.9, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(2.6)' }], { duration: 600, delay: 90, easing: 'ease-out', fill: 'none' });
+        move(it, [{ transform: 'scale(1)' }, { transform: 'scale(.985)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 300, fill: 'none' });
+      }
+      move(b.firstChild, [{ opacity: 0, transform: 'translateY(' + (RV.picked[id] ? 9 : -9) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 300 });
+      if (was && n) { move(b, [{ transform: 'scale(.97)' }, { transform: 'scale(1.03)', offset: 0.55 }, { transform: 'none' }], { duration: 380, fill: 'none' }); }
       return;
     }
     var id2 = e.target.closest('button') && e.target.closest('button').id;
@@ -2870,15 +3021,18 @@
     var restUsed = restUsedOf(s), restDay = restUsed > 0 ? WEEKDAYS[new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - restUsed).getDay()] : '';
     return !s.todayLit ? (s.count ? 'Write one gratitude today to keep it going.' : 'One gratitude today lights the first star.') : restDay ? 'Rest day used on ' + restDay : '1 rest day in hand';
   }
+  // each star is its own group (.ws) so it can pop in on its own (version 26); the line is .wl, today's ring .ws-ring
   function weekStarsSvg(s, closed) {
-    var svg = '<path d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
+    var svg = '<path class="wl" d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
     weekStates(s).forEach(function (st, j) {
-      var x = WEEK_PTS[j][0], y = WEEK_PTS[j][1];
-      if (st === 'lit') { svg += '<circle cx="' + x + '" cy="' + y + '" r="2.6" fill="#EEC56C"/>'; }
-      else if (st === 'rest') { svg += '<circle cx="' + x + '" cy="' + y + '" r="3" fill="none" stroke="#C9C4D8" stroke-width="1.2"/>'; }
-      else if (st === 'miss') { svg += '<circle cx="' + x + '" cy="' + y + '" r="2" fill="#3A3552"/>'; }
-      else if (st === 'today') { svg += '<circle cx="' + x + '" cy="' + y + '" r="8" fill="#F6D58A" opacity=".25"/><circle cx="' + x + '" cy="' + y + '" r="4" fill="#FFF1CC"/>' + (closed ? '<circle cx="' + x + '" cy="' + y + '" r="6.6" fill="none" stroke="#F6D58A" stroke-width="1"/>' : ''); }
-      else { svg += '<circle class="st-todo" cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#EEC56C" stroke-width="1.2" stroke-dasharray="2 2"/>'; }
+      var x = WEEK_PTS[j][0], y = WEEK_PTS[j][1], g = '';
+      if (st === 'lit') { g = '<circle cx="' + x + '" cy="' + y + '" r="2.6" fill="#EEC56C"/>'; }
+      else if (st === 'rest') { g = '<circle cx="' + x + '" cy="' + y + '" r="3" fill="none" stroke="#C9C4D8" stroke-width="1.2"/>'; }
+      else if (st === 'miss') { g = '<circle cx="' + x + '" cy="' + y + '" r="2" fill="#3A3552"/>'; }
+      else if (st === 'today') { g = '<circle cx="' + x + '" cy="' + y + '" r="8" fill="#F6D58A" opacity=".25"/><circle cx="' + x + '" cy="' + y + '" r="4" fill="#FFF1CC"/>'; }
+      else { g = '<circle class="st-todo" cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#EEC56C" stroke-width="1.2" stroke-dasharray="2 2"/>'; }
+      svg += '<g class="ws">' + g + '</g>';
+      if (st === 'today' && closed) { svg += '<circle class="ws-ring" cx="' + x + '" cy="' + y + '" r="6.6" fill="none" stroke="#F6D58A" stroke-width="1"/>'; }
     });
     return svg;
   }
@@ -3093,6 +3247,7 @@
     if (id !== current && current === 'review') { leaveReview(); }
     if (id !== 'write') { endCele(true); }
     if (id === 'review' && id !== current) { moonPlay = true; moonDelay = app.classList.contains('via-orb') ? 760 : 120; }
+    if (id === 'patterns') { patAnim = true; patDelay = app.classList.contains('via-orb') ? 700 : 80; }
     current = id;
     Array.prototype.forEach.call(document.querySelectorAll('.page'), function (p) { p.classList.toggle('active', p.id === 'page-' + id); });
     if (RENDER[id]) { dirty[id] = 1; }
@@ -3124,7 +3279,7 @@
   var orbsEl = $('orbs'), ecl = $('eclipse'), navOpen = false;
   if (window.STILL_ECLIPSE) { ecl.insertAdjacentHTML('afterbegin', window.STILL_ECLIPSE.small() + window.STILL_ECLIPSE.big()); }
   orbsEl.innerHTML = PAGES.map(function (p, i) {
-    return '<div class="orb" data-i="' + i + '" style="--delay:' + (140 + i * 40) + 'ms"><div class="orb-bob" style="--bob:' + (4.8 + (i * 0.9) % 2.4).toFixed(1) + 's;--bobd:' + (-i * 1.6).toFixed(1) + 's"><button type="button" class="moon" data-page="' + p.id + '" aria-label="Open ' + p.name + '" tabindex="-1"><span class="msr" aria-hidden="true">' + iconSvg(p.icon) + '</span></button><span class="orb-label" aria-hidden="true">' + p.name + '</span></div></div>';
+    return '<div class="orb" data-i="' + i + '" style="--delay:' + (140 + i * 40) + 'ms;--gdelay:' + (i * 45) + 'ms"><div class="orb-bob" style="--bob:' + (4.8 + (i * 0.9) % 2.4).toFixed(1) + 's;--bobd:' + (-i * 1.6).toFixed(1) + 's"><button type="button" class="moon" data-page="' + p.id + '" aria-label="Open ' + p.name + '" tabindex="-1"><span class="msr" aria-hidden="true">' + iconSvg(p.icon) + '</span></button><span class="orb-label" aria-hidden="true">' + p.name + '</span></div></div>';
   }).join('');
   var orbEls = orbsEl.querySelectorAll('.orb'), moonEls = orbsEl.querySelectorAll('.moon'), labelEls = orbsEl.querySelectorAll('.orb-label');
   var probe = document.createElement('div');
@@ -3139,6 +3294,7 @@
       var el = orbEls[i];
       el.style.left = Math.round(x - 32) + 'px'; el.style.top = Math.round(y - 32) + 'px';
       el.style.setProperty('--dx', Math.round((G.cx - x) * 0.7) + 'px'); el.style.setProperty('--dy', Math.round((G.cy - y) * 0.7) + 'px');
+      el.style.setProperty('--gx', Math.round(G.cx - x) + 'px'); el.style.setProperty('--gy', Math.round(G.cy - y) + 'px');
       return { x: x, y: y };
     });
     ecl.style.left = (G.cx - 150) + 'px'; ecl.style.top = (G.cy - 150) + 'px';
@@ -3159,17 +3315,38 @@
     if (navOpen) { return; }
     stopListening(true);
     navOpen = true;
+    clearTimeout(gatherT); app.classList.remove('nav-gather');
     app.classList.add('nav-open');
     $('nav').setAttribute('aria-hidden', 'false');
     Array.prototype.forEach.call(moonEls, function (m) { m.tabIndex = 0; });
     $('nav-settings').tabIndex = 0; $('nav-close').tabIndex = 0;
     paintStreak();
+    playWeek();
     paintOrbLabels();
     if (!fromBack) { pushLayer(navBack); }
     light();
+    sunRace();
+  }
+  // Opening the eclipse (version 26): the streak's number rises and the week's seven stars light left to right,
+  // today's last (with its ring once the day is closed).
+  function playWeek() {
+    var top = $('nav-streak').querySelector('.st-top');
+    if (!canMove(top)) { return; }
+    rise(top, 250, 14);
+    popStars($('st-week'), 480, 110);
+    rise($('st-note'), 1400, 6);
+  }
+  // Closing the eclipse (version 26): the moons drift home into it one by one, then it shrinks into its corner as
+  // your screen comes back (the nav-gather styles). Not when a moon is tapped: that one grows into its screen.
+  var gatherT = 0;
+  function gatherHome() {
+    if (reduceMotion) { return; }
+    clearTimeout(gatherT);
+    app.classList.add('nav-gather');
+    gatherT = setTimeout(function () { app.classList.remove('nav-gather'); }, 1300);
   }
   // Back on an eclipse you opened with a tap: home to Write, dropping the screen's steps underneath
-  function navBack() { shutNav(); show('write'); settle('write'); }
+  function navBack() { gatherHome(); shutNav(); show('write'); settle('write'); }
   function shutNav() {
     if (!navOpen) { return false; }
     navOpen = false;
@@ -3184,6 +3361,7 @@
   function closeNav() {
     if (!navOpen) { return; }
     var top = layers[layers.length - 1];
+    gatherHome();
     shutNav();
     if (top === navBack) { popLayer(); } else { settle(current); }
   }
@@ -3218,7 +3396,7 @@
     var sub = page.querySelector('.pagehead > p');
     if (sub) { rise(sub, 760, 8); }
     Array.prototype.forEach.call(page.children, function (el, i) {
-      if (el.classList.contains('pagehead') || el.classList.contains('topbar') || el.classList.contains('scroller') || el.classList.contains('listen') || el.classList.contains('w-wash')) { return; }
+      if (el.classList.contains('pagehead') || el.classList.contains('topbar') || el.classList.contains('scroller') || el.classList.contains('listen') || el.classList.contains('w-wash') || el.classList.contains('m-wash') || el.classList.contains('patterns')) { return; }
       rise(el, 720 + i * 50, 18);
     });
   }
@@ -3231,10 +3409,10 @@
   $('nav-settings').addEventListener('click', function () { if (navOpen) { leaveNavTo('settings', $('nav-settings')); } });
 
   // The bright point on the eclipse's edge is the sun. Circles near it light up; the far ones fall into shadow.
-  var rot = 0, lastT = 0, rotEls = ecl.querySelectorAll('.e-rot');
+  var rot = 0, sunRot = 0, lastT = 0, rotEls = ecl.querySelectorAll('.e-rot');
   function mix(a, b, k) { return 'rgb(' + Math.round(a[0] + (b[0] - a[0]) * k) + ',' + Math.round(a[1] + (b[1] - a[1]) * k) + ',' + Math.round(a[2] + (b[2] - a[2]) * k) + ')'; }
   function light() {
-    var sa = (225 + rot) * Math.PI / 180, sx = G.cx + 64 * Math.cos(sa), sy = G.cy + 64 * Math.sin(sa);
+    var sa = (225 + sunRot) * Math.PI / 180, sx = G.cx + 64 * Math.cos(sa), sy = G.cy + 64 * Math.sin(sa);
     for (var i = 0; i < G.pos.length; i++) {
       var p = G.pos[i], vx = sx - p.x, vy = sy - p.y, d = Math.sqrt(vx * vx + vy * vy) || 1, ux = vx / d, uy = vy / d;
       var k = Math.pow(Math.max(0, Math.min(1, (G.R + 64 - d) / 128)), 1.6);
@@ -3245,13 +3423,34 @@
       labelEls[i].style.color = 'rgba(226,219,240,' + (0.62 + k * 0.38).toFixed(2) + ')';
     }
   }
+  // Opening the eclipse (version 26): once the moons are out, the sun races once round the rim (eased in and out) and
+  // each moon lights up and swells a little as it passes; then it carries on at its usual pace.
+  var race = null;
+  function sunRace() { if (!reduceMotion) { race = { t0: performance.now() + 520, dur: 1400, prev: [], passed: [] }; } }
+  function easeIO(p) { return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; }
+  function passMoons() {
+    var sa = 225 + sunRot;
+    for (var i = 0; i < ANGLES.length; i++) {
+      var d = ((sa - ANGLES[i]) % 360 + 360) % 360, pd = race.prev[i];
+      race.prev[i] = d;
+      if (pd == null || race.passed[i] || !(pd > 270 && d < 90)) { continue; }
+      race.passed[i] = true;
+      move(moonEls[i], [{ transform: 'scale(1)' }, { transform: 'scale(1.14)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 600, fill: 'none' });
+    }
+  }
   function frame(t) {
-    if (!reduceMotion && t - lastT > 33) {
+    if (!reduceMotion && (race || t - lastT > 33)) {
       rot = (rot + (lastT ? (t - lastT) : 0) / 1000 * 18) % 360;
       lastT = t;
-      var tr = 'rotate(' + rot.toFixed(2) + ' 150 150)';
+      var extra = 0, racing = false;
+      if (race) {
+        var p = (t - race.t0) / race.dur;
+        if (p >= 1 || !navOpen) { race = null; } else if (p > 0) { extra = 360 * easeIO(p); racing = true; }
+      }
+      sunRot = (rot + extra) % 360;
+      var tr = 'rotate(' + sunRot.toFixed(2) + ' 150 150)';
       for (var ri = 0; ri < rotEls.length; ri++) { rotEls[ri].setAttribute('transform', tr); }
-      if (navOpen) { light(); }
+      if (navOpen) { light(); if (racing) { passMoons(); } }
     } else if (!lastT) { lastT = t; }
     requestAnimationFrame(frame);
   }
@@ -3271,7 +3470,8 @@
   } catch (e) {}
   show('write');
   requestAnimationFrame(frame);
-  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); fitWrite(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } }); }
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); fitWrite(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } if (current === 'review') { paintTabs(); } }); }
+  window.addEventListener('resize', function () { if (current === 'review') { ulTab = null; paintTabs(); } });
   // Opened from a reminder: go to Write (unless something is open mid-edit).
   // A check-in reminder's link says which kind and question it asked (?k=judging&q=0); Write opens on it.
   function reminderAsk(search) {
