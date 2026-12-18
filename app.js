@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 20; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 21; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -148,6 +148,7 @@
     var m = findEntry(table, snap.id);
     if (!m) { m = JSON.parse(JSON.stringify(snap)); listFor(table).push(m); listFor(table).sort(function (a, b) { return ms(b.at) - ms(a.at); }); }
     m.text = snap.text; if (snap.kind) { m.kind = snap.kind; }
+    if (snap.at) { m.at = snap.at; }
     m.deleted_at = null; touch(m);
   }
 
@@ -420,7 +421,7 @@
     row.hidden = !demoAllowed();
     row.setAttribute('aria-checked', DEMO ? 'true' : 'false');
     $('a-demo-sub').textContent = DEMO ? 'On · anything written now is thrown away' : 'Sample entries for showing Still';
-    $('w-clock').classList.toggle('demo', DEMO);
+    $('w-demo').hidden = !DEMO;
   }
   function setDemo(on) {
     if (on === DEMO) { return; }
@@ -1056,29 +1057,34 @@
     return '#' + pa.map(function (v, i) { return ('0' + Math.round(v + (pb[i] - v) * k).toString(16)).slice(-2); }).join('');
   }
 
-  // Write
-  function clockLabel(d) { return timeLabel(d); }
-  function renderWrite() {
-    var now = new Date();
-    $('w-date').textContent = WEEKDAYS[now.getDay()] + ', ' + now.getDate() + ' ' + MONTHS[now.getMonth()];
-    $('w-clock').textContent = clockLabel(now);
+  // Write (version 21: no date or clock at the top; the field is one line that grows, so you write right on the line)
+  function renderWrite() { fitWrite(); }
+  // The field is as tall as what is in it (or its placeholder, while empty), so the line sits right under the words.
+  // A hidden twin measures it, so the real field's text and caret are never touched while you type.
+  var wTwin = null;
+  function fitWrite() {
+    var ta = $('w-text');
+    if (!wTwin) {
+      wTwin = ta.cloneNode(false);
+      wTwin.removeAttribute('id'); wTwin.removeAttribute('placeholder');
+      wTwin.setAttribute('aria-hidden', 'true'); wTwin.tabIndex = -1; wTwin.readOnly = true;
+      wTwin.className = 'w-twin';
+      ta.parentNode.appendChild(wTwin);
+    }
+    if (!ta.offsetWidth) { return; }
+    wTwin.style.width = ta.offsetWidth + 'px';
+    wTwin.value = ta.value || ta.placeholder || ' ';
+    var h = wTwin.scrollHeight + (wTwin.offsetHeight - wTwin.clientHeight);
+    ta.style.height = h + 'px';
+    ta.style.overflowY = h >= 190 ? 'auto' : 'hidden';
   }
-  // the clock under the date shows hours and minutes and updates on the minute while Write is open
-  var clockTimer = null;
-  function runClock() {
-    clearTimeout(clockTimer);
-    if (current !== 'write' || document.visibilityState === 'hidden') { return; }
-    var now = new Date();
-    $('w-clock').textContent = clockLabel(now);
-    if (now.getHours() === 0 && now.getMinutes() === 0) { renderWrite(); }
-    clockTimer = setTimeout(runClock, (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 20);
-  }
-  document.addEventListener('visibilitychange', runClock);
 
   // the kind wheel: swipe up or down; when it stops, the one in the middle locks in and Write takes its colour
   var wKind = 'gratitude', kwEl = $('w-kinds'), kwTick = false, kwSettle = null, kwFirst = true;
-  // "Write your own" is the Still Plus stop: the wheel landing on it opens Still Plus straight away,
-  // and closing that sends the wheel back to the kind you came from (plusReturn).
+  // "Write your own" is the Still Plus stop: once the wheel has settled on it and its colour has spread and its line
+  // has slid in (version 21: Andrew wants it to land first), Still Plus opens; closing that sends the wheel back to
+  // the kind you came from (plusReturn). Moving the wheel again before then cancels it.
+  var PLUS_AFTER = 950;
   var plusReturn = null, kwBack = null, plusTimer = null;
   kwEl.innerHTML = '<div class="kw-row">' + WRITE_ORDER.map(function (k) {
     var mark = k === 'own' ? '<span class="kw-lock" aria-hidden="true">' + iconSvg('lock') + '</span>' : '<i></i>';
@@ -1119,11 +1125,12 @@
     if (k === 'own' && changed) { plusReturn = from; }
     if (k === 'own' && changed && !quiet) {
       clearTimeout(plusTimer);
-      plusTimer = setTimeout(function () { if (wKind === 'own' && current === 'write') { openPlus(); } }, reduceMotion ? 0 : 180);
+      plusTimer = setTimeout(function () { if (wKind === 'own' && current === 'write' && !navOpen) { openPlus(); } }, reduceMotion ? 400 : PLUS_AFTER);
     }
     var label = k === 'gratitude' ? 'Save moment' : k === 'own' ? 'See Still Plus' : 'Save as ' + K.short;
     $('w-save').textContent = label; $('w-listen-save').textContent = label;
     $('w-text').placeholder = K.ask;
+    fitWrite();
     $('w-text-label').textContent = k === 'gratitude' ? 'Your moment' : 'What happened';
     var ask = $('w-ask'), q = question(k);
     var paintQ = function () { ask.textContent = q; ask.classList.toggle('long', q.length > 28); };
@@ -1151,15 +1158,15 @@
   kwEl.addEventListener('scroll', function () {
     if (!kwTick) { kwTick = true; requestAnimationFrame(function () { kwTick = false; paintKindWheel(); }); }
     for (var j = 0; j < kwItems.length; j++) { kwItems[j].classList.remove('on'); }
-    clearTimeout(kwSettle);
+    clearTimeout(kwSettle); clearTimeout(plusTimer);
     kwSettle = setTimeout(function () { lockKind(nearestKind()); }, 120);
   }, { passive: true });
   kwEl.addEventListener('click', function (e) {
     var b = e.target.closest('.kw-item');
     if (!b) { return; }
     scrollKindTo(WRITE_ORDER.indexOf(b.getAttribute('data-k')), true);
-    // with reduced motion the wheel jumps without settling, so open Still Plus here
-    if (b.getAttribute('data-k') === 'own' && (reduceMotion || !kwEl.scrollTo)) { openPlus(); }
+    // with reduced motion the wheel jumps without settling, so open Still Plus here, after a beat on it
+    if (b.getAttribute('data-k') === 'own' && (reduceMotion || !kwEl.scrollTo)) { clearTimeout(plusTimer); plusTimer = setTimeout(function () { if (wKind === 'own' && current === 'write') { openPlus(); } }, 400); }
   });
   // Show one kind's question on Write (a check-in reminder opens on the question it asked)
   function showQuestion(k, qi) {
@@ -1177,7 +1184,53 @@
     try { kwItems[i].focus({ preventScroll: true }); } catch (err) {}
   });
   function placeKindWheel() { if (current === 'write') { scrollKindTo(WRITE_ORDER.indexOf(wKind), false); } }
-  window.addEventListener('resize', placeKindWheel);
+  window.addEventListener('resize', function () { placeKindWheel(); if (current === 'write') { fitWrite(); } });
+
+  // Three gratitudes in a day (version 21): the first time today's third gratitude is saved, Write celebrates it, once a day.
+  // Three stars light in turn along a short star line, the last one flares, and "Three for today." rises in.
+  // Tap anywhere to close it early; it closes by itself after a few seconds. Under reduced motion it simply shows, then hides.
+  var THREE_KEY = 'still2-three', threeTimer = null;
+  function gratitudesOn(key) { return live(DB.moments).filter(function (m) { return dayKey(new Date(m.at)) === key; }).length; }
+  function threeCheck(m) {
+    var key = dayKey(new Date()), mark = THREE_KEY + (DEMO ? '-demo' : '');
+    if (dayKey(new Date(m.at)) !== key || gratitudesOn(key) !== 3) { return; }
+    try { if (localStorage.getItem(mark) === key) { return; } localStorage.setItem(mark, key); } catch (e) {}
+    celebrateThree();
+  }
+  function celebrateThree() {
+    var el = $('w-three'), st = streakInfo();
+    if (current !== 'write') { return; }
+    $('w-three-sub').textContent = 'Today’s sky is full.' + (st.count > 1 ? ' ' + st.count + ' days in a row.' : '');
+    el.getAnimations && el.getAnimations().forEach(function (a) { a.cancel(); });
+    el.hidden = false; el.setAttribute('aria-hidden', 'false');
+    app.classList.add('three-on');
+    try { if (navigator.vibrate) { navigator.vibrate([14, 80, 14, 80, 36]); } } catch (e) {}
+    if (canMove(el)) {
+      var stars = el.querySelectorAll('.three-star');
+      move(el.querySelector('.three-glow'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.05)', offset: 0.45 }, { opacity: 0.6, transform: 'scale(1)' }], { duration: 1500, delay: 700, fill: 'both' });
+      move(el.querySelector('.three-line'), [{ opacity: 0 }, { opacity: 0.55 }], { duration: 700, delay: 260, fill: 'both', easing: 'ease' });
+      Array.prototype.forEach.call(stars, function (g, i) {
+        var at = 160 + i * 270;
+        move(g, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(1.5)', offset: 0.45 }, { opacity: 1, transform: 'scale(1)' }], { duration: 620, delay: at, fill: 'both' });
+        move(g.querySelector('.three-halo'), [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 0.45, transform: 'scale(1.5)', offset: 0.4 }, { opacity: 0.2, transform: 'scale(1)' }], { duration: 900, delay: at, fill: 'both' });
+      });
+      move(el.querySelector('.three-flare'), [{ opacity: 0, transform: 'scale(0) rotate(-45deg)' }, { opacity: 1, transform: 'scale(1.5) rotate(0deg)', offset: 0.5 }, { opacity: 0.9, transform: 'scale(1) rotate(0deg)' }], { duration: 760, delay: 160 + 2 * 270 + 160, fill: 'both' });
+      rise(el.querySelector('.three-title'), 1050, 14);
+      rise(el.querySelector('.three-sub'), 1200, 10);
+    }
+    clearTimeout(threeTimer);
+    threeTimer = setTimeout(endThree, reduceMotion ? 2600 : 3600);
+  }
+  function endThree(fast) {
+    clearTimeout(threeTimer);
+    var el = $('w-three');
+    if (el.hidden) { return; }
+    app.classList.remove('three-on');
+    var done = function () { el.hidden = true; el.setAttribute('aria-hidden', 'true'); if (el.getAnimations) { el.getAnimations({ subtree: true }).forEach(function (a) { a.cancel(); }); } };
+    var a = fast === true ? null : move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 420, fill: 'forwards', easing: 'ease' });
+    if (a) { a.onfinish = done; } else { done(); }
+  }
+  $('w-three').addEventListener('click', endThree);
 
   var usedVoice = false;
   function saveWritten(text) {
@@ -1185,12 +1238,13 @@
     var k = wKind, m, table;
     if (k === 'gratitude') { m = addMoment(text, usedVoice ? 'voice' : 'typed'); table = 'moments'; }
     else { m = addMind(k, text); table = 'mind_entries'; }
-    $('w-text').value = ''; usedVoice = false;
+    if (k === 'gratitude') { setTimeout(function () { threeCheck(m); }, 120); }
+    $('w-text').value = ''; usedVoice = false; fitWrite();
     saveDraft(); syncWriteGuard();
     toast(k === 'gratitude' ? 'Saved to gratitude.' : 'Saved as ' + KINDS[k].short + '.', { label: 'Undo', run: function () {
       removeEntry(table, m.id);
       toast('Removed.');
-      if (!String($('w-text').value || '').trim()) { $('w-text').value = m.text; saveDraft(); syncWriteGuard(); }
+      if (!String($('w-text').value || '').trim()) { $('w-text').value = m.text; fitWrite(); saveDraft(); syncWriteGuard(); }
       renderCurrent();
     } });
   }
@@ -1204,6 +1258,7 @@
     } catch (e) {}
   }
   $('w-text').addEventListener('input', function () {
+    fitWrite();
     clearTimeout(draftTimer); draftTimer = setTimeout(saveDraft, 300);
     syncWriteGuard();
   });
@@ -1254,7 +1309,7 @@
     rec.onend = function () {
       listening = false;
       if (interimText) { finalText = (finalText + ' ' + interimText).trim(); interimText = ''; }
-      $('w-text').value = joinText();
+      $('w-text').value = joinText(); fitWrite();
       if (listenOpen) { paintTranscript(); setListenState(); }
     };
     rec.onerror = function (e) {
@@ -1285,7 +1340,7 @@
     if (rec && listening) { try { rec.stop(); } catch (e) {} }
     app.classList.remove('listening');
     $('w-listen').setAttribute('aria-hidden', 'true');
-    saveDraft();
+    fitWrite(); saveDraft();
     if (!fromBack) {
       // with new words on Write, the blob's step becomes the "unsaved words" guard instead of going away
       if (hasWords() && current === 'write' && layers[layers.length - 2] !== writeGuard) { layers[layers.length - 1] = writeGuard; } else { popLayer(); }
@@ -1348,7 +1403,7 @@
       html += '<div class="tl-day" data-node data-label="' + esc(info.label) + '"><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = gOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
-        html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
+        html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Tap to share, hold to edit" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1393,7 +1448,7 @@
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         var k = KINDS[m.kind] || KINDS.others;
-        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
+        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Tap to share, hold to edit" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1438,7 +1493,7 @@
 
 
   // Hold an entry in Gratitude or Master your Mind to edit it
-  var hold = null, editing = null, editKind = null;
+  var hold = null, editing = null, editKind = null, editAt = null, holdAt = 0;
   function cancelHold() { if (!hold) { return; } clearTimeout(hold.t1); clearTimeout(hold.t2); hold.el.classList.remove('holding'); hold = null; }
   function watchHolds(tlEl, scrollEl) {
     tlEl.addEventListener('pointerdown', function (e) {
@@ -1449,7 +1504,7 @@
       hold.t1 = setTimeout(function () { if (hold) { hold.el.classList.add('holding'); } }, 140);
       hold.t2 = setTimeout(function () {
         if (!hold) { return; }
-        var h = hold; hold = null;
+        var h = hold; hold = null; holdAt = Date.now();
         try { if (navigator.vibrate) { navigator.vibrate(12); } } catch (err) {}
         openEdit(h.el.getAttribute('data-t'), h.el.getAttribute('data-id'), h.el);
         setTimeout(function () { h.el.classList.remove('holding'); }, 250);
@@ -1459,6 +1514,13 @@
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { tlEl.addEventListener(n, cancelHold); });
     scrollEl.addEventListener('scroll', cancelHold, { passive: true });
     tlEl.addEventListener('contextmenu', function (e) { if (e.target.closest('.tl-item[data-id]')) { e.preventDefault(); } });
+    // a tap shares it (version 21); a hold that just opened the editor doesn't also count as a tap
+    tlEl.addEventListener('click', function (e) {
+      var el = e.target.closest('.tl-item[data-id]');
+      if (!el || Date.now() - holdAt < 700) { return; }
+      try { if (window.getSelection && String(window.getSelection())) { return; } } catch (err) {}
+      openShare(el.getAttribute('data-t'), el.getAttribute('data-id'));
+    });
     tlEl.addEventListener('keydown', function (e) {
       var el = e.target.closest && e.target.closest('.tl-item[data-id]');
       if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openEdit(el.getAttribute('data-t'), el.getAttribute('data-id'), el); }
@@ -1486,9 +1548,39 @@
     var isG = editing && editing.table === 'moments', k = isG ? 'gratitude' : (editKind || 'others'), c = KINDS[k].color;
     $('sheet-edit').style.setProperty('--c', c);
     Array.prototype.forEach.call(mwItems, function (it) { var on = it.getAttribute('data-k') === k; it.classList.toggle('on', on); it.setAttribute('aria-pressed', String(on)); it.tabIndex = on ? 0 : -1; });
-    var b = $('edit-when').querySelector('b');
-    if (b) { b.textContent = KINDS[k].label; }
   }
+  // The entry's date and time (version 21): two small chips in the bubble; tap one for the phone's date or time picker
+  function shortDate(d) { return MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate() + (d.getFullYear() !== new Date().getFullYear() ? ', ' + d.getFullYear() : ''); }
+  function paintEditWhen() {
+    if (!editAt) { return; }
+    var d = editAt, dl = shortDate(d), tl = timeLabel(d);
+    $('edit-date-label').textContent = dl; $('edit-time-label').textContent = tl;
+    $('edit-date').value = dayKey(d); $('edit-time').value = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    $('edit-date').max = dayKey(new Date());
+    $('edit-date').setAttribute('aria-label', 'Date, ' + WEEKDAYS[d.getDay()] + ' ' + dl + '. Tap to change it.');
+    $('edit-time').setAttribute('aria-label', 'Time, ' + tl + '. Tap to change it.');
+  }
+  ['edit-date', 'edit-time'].forEach(function (id) {
+    var inp = $(id);
+    inp.addEventListener('click', function () { if (inp.showPicker) { try { inp.showPicker(); } catch (err) {} } });
+    inp.addEventListener('change', function () {
+      if (!editAt) { return; }
+      var d = new Date(editAt.getTime());
+      if (id === 'edit-date') {
+        var p = String(inp.value).split('-');
+        if (p.length !== 3 || isNaN(+p[0])) { paintEditWhen(); return; }
+        d.setFullYear(+p[0], +p[1] - 1, +p[2]);
+      } else {
+        var t = String(inp.value).split(':');
+        if (t.length < 2 || isNaN(+t[0])) { paintEditWhen(); return; }
+        d.setHours(+t[0], +t[1]);
+      }
+      if (d.getTime() > Date.now() + 60000) { toast('That hasn’t happened yet. Pick an earlier time.'); paintEditWhen(); return; }
+      editAt = d; paintEditWhen();
+      var chip = inp.closest('.when-chip');
+      chip.classList.remove('changed'); void chip.offsetWidth; chip.classList.add('changed');
+    });
+  });
   mwEl.addEventListener('scroll', function () {
     if (mwQuiet) { return; }
     clearTimeout(mwSettle);
@@ -1517,10 +1609,12 @@
     var m = findEntry(table, id);
     if (!m || m.deleted_at) { return; }
     editing = { table: table, id: id };
-    var isMind = table === 'mind_entries', d = new Date(m.at);
+    var isMind = table === 'mind_entries';
     editKind = isMind ? m.kind : null;
-    var whenText = WEEKDAYS[d.getDay()].slice(0, 3) + ', ' + MONTHS[d.getMonth()].slice(0, 3) + ' ' + d.getDate() + ', ' + timeLabel(d);
-    $('edit-when').innerHTML = isMind ? esc(whenText) : '<b>Gratitude</b> · ' + esc(whenText);
+    editAt = new Date(m.at);
+    Array.prototype.forEach.call(document.querySelectorAll('#edit-when .when-chip'), function (c) { c.classList.remove('changed'); });
+    paintEditWhen();
+    $('edit-kind').hidden = isMind;
     $('edit-kinds').hidden = !isMind;
     $('edit-text').value = m.text;
     if (isMind) { buildMw(KIND_ORDER.indexOf(editKind) < 0 && KINDS[editKind] ? KIND_ORDER.concat([editKind]) : KIND_ORDER); }
@@ -1547,12 +1641,15 @@
     if (!text) { toast('Write something, or use Delete to remove it.'); return; }
     var table = editing.table, snap = JSON.parse(JSON.stringify(m));
     var kindChanged = table === 'mind_entries' && editKind && editKind !== m.kind;
-    if (text === m.text && !kindChanged) { closeSheet('sheet-edit'); return; }
+    var old = new Date(m.at), whenChanged = editAt && Math.floor(editAt.getTime() / 60000) !== Math.floor(old.getTime() / 60000);
+    if (text === m.text && !kindChanged && !whenChanged) { closeSheet('sheet-edit'); return; }
     m.text = text; if (kindChanged) { m.kind = editKind; }
+    if (whenChanged) { var nd = new Date(editAt.getTime()); nd.setSeconds(old.getSeconds(), old.getMilliseconds()); m.at = nd.toISOString(); }
     touch(m);
     closeSheet('sheet-edit');
     renderCurrent();
-    toast('Changes saved.', { label: 'Undo', run: function () { restoreEntry(table, snap); toast('Changed back.'); renderCurrent(); } });
+    var moved = whenChanged && dayKey(editAt) !== dayKey(old);
+    toast(moved ? 'Moved to ' + shortDate(editAt) + '.' : 'Changes saved.', { label: 'Undo', run: function () { restoreEntry(table, snap); toast('Changed back.'); renderCurrent(); } });
   });
   $('edit-delete').addEventListener('click', function () {
     if (!editing) { return; }
@@ -1560,6 +1657,255 @@
     closeSheet('sheet-edit');
     renderCurrent();
     if (snap) { toast(table === 'moments' ? 'Moment deleted.' : 'Entry deleted.', { label: 'Undo', run: function () { restoreEntry(table, snap); toast('Brought back.'); renderCurrent(); } }); }
+  });
+
+  /* ---------- Share (version 21) ---------- */
+  // Tap any gratitude or Master your Mind entry to share it (hold still edits it). This is the star-line sticker from
+  // the design canvas "Still: share cards, balance and streak": the star line runs along both edges of the corner you
+  // pick, the words sit in that corner, with the day's balance (a switch) and the Still mark with the day number
+  // (the Nth day you have logged anything). It is drawn at story size, 1080 × 1920, in the canvas's 360 × 640 units.
+  // With no photo it is a see-through PNG to lay over any photo; with your photo it is one picture (JPEG).
+  // Share hands the file to the phone's share sheet; Save image downloads it. The corner and the switch are remembered.
+  var SHARE_KEY = 'still2-share';
+  var SH = { table: null, id: null, corner: 'bl', bal: true, photo: null, photoUrl: null, busy: false, e: null };
+  try {
+    var shPrefs = JSON.parse(localStorage.getItem(SHARE_KEY) || '{}') || {};
+    if (/^[tb][lr]$/.test(shPrefs.corner)) { SH.corner = shPrefs.corner; }
+    if (shPrefs.bal === false) { SH.bal = false; }
+  } catch (e) {}
+  function keepShare() { try { localStorage.setItem(SHARE_KEY, JSON.stringify({ corner: SH.corner, bal: SH.bal })); } catch (e) {} }
+  function shareEntry() {
+    var m = findEntry(SH.table, SH.id);
+    if (!m || m.deleted_at) { return null; }
+    var kind = SH.table === 'moments' ? 'gratitude' : (KINDS[m.kind] ? m.kind : 'others'), K = KINDS[kind], d = new Date(m.at), key = dayKey(d);
+    var today = key === dayKey(new Date());
+    var label = kind === 'gratitude' ? (today ? 'Today I’m grateful for' : 'I was grateful for') :
+      kind === 'others' ? (today ? 'Today I thought of others' : 'Thinking of others') : 'Noticing my ' + K.short;
+    var c = dayCounts(startOfDay(d)), seen = {};
+    live(DB.moments).forEach(function (x) { seen[dayKey(new Date(x.at))] = 1; });
+    live(DB.mind).forEach(function (x) { seen[dayKey(new Date(x.at))] = 1; });
+    var n = Object.keys(seen).filter(function (k) { return k <= key; }).length;
+    var gold = kind === 'gratitude';
+    return {
+      text: m.text, kind: kind, key: key, label: label, future: c.future, past: c.past, dayN: Math.max(1, n),
+      line: gold ? '#F6D58A' : K.color, hi: gold ? '#FFF1CC' : hexMix(K.color, '#FFFFFF', 0.6),
+      tag: gold ? '#FFE9B3' : hexMix(K.color, '#FFFFFF', 0.45), star: gold ? '#FFF8E6' : hexMix(K.color, '#FFFFFF', 0.85)
+    };
+  }
+  function rgba(hex, a) { return 'rgba(' + [1, 3, 5].map(function (i) { return parseInt(hex.substr(i, 2), 16); }).join(',') + ',' + a + ')'; }
+  // break the words into lines that fit; past `max` lines the last one ends with an ellipsis
+  function wrapLines(x, text, width, max) {
+    var words = String(text).replace(/\s+/g, ' ').trim().split(' '), lines = [], line = '';
+    words.forEach(function (w) {
+      var t = line ? line + ' ' + w : w;
+      if (x.measureText(t).width <= width || !line) { line = t; } else { lines.push(line); line = w; }
+    });
+    if (line) { lines.push(line); }
+    if (lines.length > max) {
+      lines = lines.slice(0, max);
+      var last = lines[max - 1];
+      while (last.length > 1 && x.measureText(last + '…').width > width) { last = last.slice(0, -1); }
+      lines[max - 1] = last.replace(/[\s,.;:]+$/, '') + '…';
+    }
+    return lines;
+  }
+  function drawShare(cv, e) {
+    var W = 1080, H = 1920, S = 3, x = cv.getContext('2d');
+    var top = SH.corner.charAt(0) === 't', right = SH.corner.charAt(1) === 'r';
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.clearRect(0, 0, W, H);
+    if (SH.photo) {
+      var iw = SH.photo.naturalWidth || SH.photo.width, ih = SH.photo.naturalHeight || SH.photo.height, k = Math.max(W / iw, H / ih);
+      x.drawImage(SH.photo, (W - iw * k) / 2, (H - ih * k) / 2, iw * k, ih * k);
+      // a soft shade in the chosen corner so the words read on any photo
+      var gx = right ? W : 0, gy = top ? 0 : H, shade = x.createRadialGradient(gx, gy, 0, gx, gy, 1150);
+      shade.addColorStop(0, 'rgba(8,6,16,.46)'); shade.addColorStop(0.55, 'rgba(8,6,16,.14)'); shade.addColorStop(1, 'rgba(8,6,16,0)');
+      x.fillStyle = shade; x.fillRect(0, 0, W, H);
+    }
+    // the star line, drawn for the bottom-left corner and mirrored into the one you picked
+    x.setTransform((right ? -1 : 1) * S, 0, 0, (top ? -1 : 1) * S, right ? W : 0, top ? H : 0);
+    var gv = x.createLinearGradient(0, 150, 0, 618);
+    gv.addColorStop(0, rgba(e.line, 0)); gv.addColorStop(0.4, rgba(e.line, 0.9)); gv.addColorStop(1, e.hi);
+    var gh = x.createLinearGradient(24, 0, 330, 0);
+    gh.addColorStop(0, e.hi); gh.addColorStop(0.6, rgba(e.line, 0.9)); gh.addColorStop(1, rgba(e.line, 0));
+    var strokes = function (width, alpha, blur) {
+      x.save(); x.globalAlpha = alpha; x.lineWidth = width; x.lineCap = 'round';
+      if (blur) { x.shadowColor = e.line; x.shadowBlur = blur; }
+      x.strokeStyle = gv; x.beginPath(); x.moveTo(22, 150); x.lineTo(22, 600); x.quadraticCurveTo(22, 618, 40, 618); x.stroke();
+      x.strokeStyle = gh; x.beginPath(); x.moveTo(40, 618); x.lineTo(330, 618); x.stroke();
+      x.restore();
+    };
+    strokes(6, 0.3, 14);
+    strokes(1.6, 1, 0);
+    var dot = function (cx, cy, r, fill) { x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fillStyle = fill; x.fill(); };
+    [[22, 262, 2.6, e.line], [22, 352, 2.8, e.line], [22, 440, 2.8, e.line], [22, 526, 3, e.tag], [122, 618, 3, e.tag], [214, 618, 2.6, e.line]].forEach(function (p) { dot(p[0], p[1], p[2], p[3]); });
+    var glow = x.createRadialGradient(26, 614, 0, 26, 614, 22);
+    glow.addColorStop(0, rgba(e.line, 0.55)); glow.addColorStop(0.45, rgba(e.line, 0.2)); glow.addColorStop(1, rgba(e.line, 0));
+    dot(26, 614, 22, glow);
+    dot(26, 614, 6, e.star);
+    // the words, in the same 360 × 640 units, never mirrored
+    x.setTransform(S, 0, 0, S, 0, 0);
+    var edge = right ? 314 : 46, maxW = 250, len = e.text.length;
+    var fs = len <= 60 ? 30 : len <= 110 ? 25 : len <= 190 ? 21 : 18, lh = fs * 1.14;
+    x.font = 'italic 300 ' + fs + 'px Newsreader, Georgia, serif';
+    var lines = wrapLines(x, e.text, maxW, fs >= 25 ? 6 : 9);
+    var tagH = 13, balH = SH.bal ? 16 : 0, markH = 18, gap = 8;
+    var total = tagH + gap + lines.length * lh + gap + 2 + (balH ? balH + gap : 0) + 2 + markH;
+    var y = top ? 52 : 640 - 52 - total;
+    x.textAlign = right ? 'right' : 'left'; x.textBaseline = 'alphabetic';
+    var withShadow = function (paint) {
+      x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 18 * S; x.shadowOffsetY = 2 * S; paint(); x.restore();
+      x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 2 * S; x.shadowOffsetY = 1 * S; paint(); x.restore();
+    };
+    // label
+    x.font = '600 11px "Roboto Flex", system-ui, sans-serif';
+    try { x.letterSpacing = '1.5px'; } catch (err) {}
+    var tag = e.label.toUpperCase();
+    withShadow(function () { x.fillStyle = e.tag; x.fillText(tag, edge, y + 10.5); });
+    try { x.letterSpacing = '0px'; } catch (err) {}
+    y += tagH + gap;
+    // the entry
+    x.font = 'italic 300 ' + fs + 'px Newsreader, Georgia, serif';
+    lines.forEach(function (l, i) { withShadow(function () { x.fillStyle = '#FFFFFF'; x.fillText(l, edge, y + i * lh + fs * 0.86); }); });
+    y += lines.length * lh + gap + 2;
+    // the day's balance
+    var runs = function (parts, yy) {
+      var w = parts.reduce(function (n, p) { x.font = p.font; return n + x.measureText(p.t).width; }, 0), cx = right ? edge - w : edge;
+      x.textAlign = 'left';
+      parts.forEach(function (p) { x.font = p.font; withShadow(function () { x.fillStyle = p.c; x.globalAlpha = p.a || 1; x.fillText(p.t, cx, yy); x.globalAlpha = 1; }); cx += x.measureText(p.t).width; });
+      x.textAlign = right ? 'right' : 'left';
+      return w;
+    };
+    if (SH.bal) {
+      var bf = '500 13px "Roboto Flex", system-ui, sans-serif';
+      runs([{ t: 'Future ', font: bf, c: '#FFFFFF' }, { t: String(e.future), font: bf, c: '#FFE9B3' }, { t: ' · Past ', font: bf, c: '#FFFFFF' }, { t: String(e.past), font: bf, c: '#FFC2B8' }], y + 12);
+      y += balH + gap;
+    }
+    y += 2;
+    // the Still mark: a small eclipse, the name and the day
+    var still = '400 15px Newsreader, Georgia, serif', dayF = '400 12px "Roboto Flex", system-ui, sans-serif';
+    x.font = still; var sw = x.measureText('Still').width;
+    x.font = dayF; var dw = x.measureText('· Day ' + e.dayN).width;
+    var rowW = 18 + 7 + sw + 7 + dw, mx = right ? edge - rowW : edge, my = y + markH / 2;
+    var corona = x.createRadialGradient(mx + 9, my, 0, mx + 9, my, 9);
+    corona.addColorStop(0.42, 'rgba(255,244,214,.95)'); corona.addColorStop(0.52, 'rgba(246,213,138,.55)'); corona.addColorStop(0.78, 'rgba(238,197,108,.12)'); corona.addColorStop(1, 'rgba(238,197,108,0)');
+    dot(mx + 9, my, 9, corona); dot(mx + 9, my, 3.96, '#0B0A13'); dot(mx + 6.2, my - 2.8, 0.7, '#FFFEF8');
+    x.textAlign = 'left';
+    x.font = still; withShadow(function () { x.fillStyle = '#FFFFFF'; x.fillText('Still', mx + 25, my + 5); });
+    x.font = dayF; withShadow(function () { x.fillStyle = 'rgba(255,255,255,.85)'; x.fillText('· Day ' + e.dayN, mx + 25 + sw + 7, my + 4.5); });
+    x.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  var shFonts = null;
+  function shareFontsReady() {
+    if (!shFonts) {
+      shFonts = document.fonts && document.fonts.load ? Promise.all(['italic 300 30px Newsreader', '400 15px Newsreader', '600 11px "Roboto Flex"', '500 13px "Roboto Flex"'].map(function (f) { return document.fonts.load(f).catch(function () {}); })) : Promise.resolve();
+    }
+    return shFonts;
+  }
+  function paintShare() {
+    var e = SH.e = shareEntry();
+    if (!e) { closeSheet('sheet-share'); return; }
+    var sheet = $('sheet-share');
+    sheet.style.setProperty('--shc', e.line);
+    $('sh-sub').textContent = SH.photo ? 'Your photo, with the words in the corner you pick.' : 'A see-through sticker. Lay it over any photo in your story.';
+    Array.prototype.forEach.call($('sh-corners').children, function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-c') === SH.corner)); b.tabIndex = b.getAttribute('data-c') === SH.corner ? 0 : -1; });
+    $('sh-bal').setAttribute('aria-checked', SH.bal ? 'true' : 'false');
+    $('sh-bal-sub').textContent = 'Future ' + e.future + ' · Past ' + e.past;
+    $('sh-photo-title').textContent = SH.photo ? 'Change the photo' : 'Add your photo';
+    $('sh-photo-sub').textContent = SH.photo ? 'Shared as one picture' : 'Or share the see-through sticker on its own';
+    $('sh-photo-x').hidden = !SH.photo;
+    $('sh-preview').classList.toggle('has-photo', !!SH.photo);
+    $('sh-copy').hidden = !!SH.photo || !(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write);
+    drawShare($('sh-canvas'), e);
+    shareFontsReady().then(function () { if (SH.e === e && $('sheet-share').classList.contains('open')) { drawShare($('sh-canvas'), e); } });
+  }
+  function openShare(table, id) {
+    if (!findEntry(table, id)) { return; }
+    SH.table = table; SH.id = id; dropPhoto();
+    paintShare();
+    openSheet('sheet-share');
+  }
+  function dropPhoto() { if (SH.photoUrl) { try { URL.revokeObjectURL(SH.photoUrl); } catch (e) {} } SH.photo = null; SH.photoUrl = null; }
+  $('sh-corners').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-c]');
+    if (!b) { return; }
+    SH.corner = b.getAttribute('data-c'); keepShare(); paintShare();
+  });
+  $('sh-corners').addEventListener('keydown', function (ev) {
+    var order = ['tl', 'tr', 'bl', 'br'], i = order.indexOf(SH.corner);
+    var step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2 }[ev.key];
+    if (!step) { return; }
+    ev.preventDefault();
+    SH.corner = order[(i + step + 4) % 4]; keepShare(); paintShare();
+    try { $('sh-corners').querySelector('[data-c="' + SH.corner + '"]').focus(); } catch (err) {}
+  });
+  $('sh-bal').addEventListener('click', function () { SH.bal = !SH.bal; keepShare(); paintShare(); });
+  $('sh-photo').addEventListener('click', function () { $('sh-file').value = ''; $('sh-file').click(); });
+  $('sh-photo-x').addEventListener('click', function () { dropPhoto(); paintShare(); });
+  $('sh-file').addEventListener('change', function () {
+    var f = $('sh-file').files && $('sh-file').files[0];
+    if (!f) { return; }
+    if (!/^image\//.test(f.type)) { toast('That file isn’t a photo.'); return; }
+    var url = URL.createObjectURL(f), img = new Image();
+    img.onload = function () { dropPhoto(); SH.photo = img; SH.photoUrl = url; paintShare(); };
+    img.onerror = function () { URL.revokeObjectURL(url); toast('That photo couldn’t be opened. Try another one.'); };
+    img.src = url;
+  });
+  function shareFile() {
+    var e = SH.e;
+    return shareFontsReady().then(function () {
+      drawShare($('sh-canvas'), e);
+      return new Promise(function (resolve, reject) {
+        var type = SH.photo ? 'image/jpeg' : 'image/png';
+        $('sh-canvas').toBlob(function (blob) {
+          if (!blob) { reject(new Error('blob')); return; }
+          var name = 'still-' + (e.kind === 'gratitude' ? 'gratitude' : 'moment') + '-' + e.key + (SH.photo ? '.jpg' : '.png');
+          var file;
+          try { file = new File([blob], name, { type: type }); } catch (err) { file = blob; file.name = name; }
+          resolve(file);
+        }, type, 0.92);
+      });
+    });
+  }
+  function saveFile(file) {
+    var url = URL.createObjectURL(file), a = document.createElement('a');
+    a.href = url; a.download = file.name || 'still.png';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+  function shareBusy(on) { SH.busy = on; $('sh-go').disabled = on; $('sh-save').disabled = on; }
+  $('sh-go').addEventListener('click', function () {
+    if (SH.busy || !SH.e) { return; }
+    shareBusy(true);
+    shareFile().then(function (file) {
+      if (navigator.canShare && navigator.share && navigator.canShare({ files: [file] })) {
+        return navigator.share({ files: [file] }).then(function () { closeSheet('sheet-share'); }, function (err) {
+          if (err && err.name === 'AbortError') { return; }
+          saveFile(file); toast('Saved the image. Share it from your photos.');
+        });
+      }
+      saveFile(file); toast('This phone can’t share from here, so the image was saved instead.');
+    }).catch(function () { toast('That didn’t work. Try again.'); }).then(function () { shareBusy(false); });
+  });
+  $('sh-save').addEventListener('click', function () {
+    if (SH.busy || !SH.e) { return; }
+    shareBusy(true);
+    shareFile().then(function (file) { saveFile(file); toast(SH.photo ? 'Image saved.' : 'Sticker saved. It’s see-through, so lay it over any photo.'); })
+      .catch(function () { toast('That didn’t work. Try again.'); }).then(function () { shareBusy(false); });
+  });
+  $('sh-copy').addEventListener('click', function () {
+    if (SH.busy || !SH.e) { return; }
+    var e = SH.e;
+    var png = shareFontsReady().then(function () { drawShare($('sh-canvas'), e); return new Promise(function (resolve, reject) { $('sh-canvas').toBlob(function (b) { if (b) { resolve(b); } else { reject(new Error('blob')); } }, 'image/png'); }); });
+    try {
+      navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]).then(function () { toast('Copied. Paste it as a sticker in your story.'); }, function () { toast('This phone wouldn’t copy it. Use Save image instead.'); });
+    } catch (err) { toast('This phone wouldn’t copy it. Use Save image instead.'); }
+  });
+  $('edit-share').addEventListener('click', function () {
+    if (!editing) { return; }
+    var t = editing.table, id = editing.id;
+    closeSheet('sheet-edit');
+    setTimeout(function () { openShare(t, id); }, reduceMotion ? 0 : 200);
   });
 
   // Meditate
@@ -1863,12 +2209,58 @@
     rows = rows.filter(function (r) { return r[1]; });
     var max = Math.max.apply(null, rows.map(function (r) { return r[1]; }).concat([1]));
     var logged = Object.keys(days), won = logged.filter(function (k) { return days[k].good > days[k].hard; }).length;
-    var html = '<section class="card"><h2>Days the future won</h2><p>' + (logged.length ? 'You chose the future more than you repeated the past on ' + won + ' of the ' + plural(logged.length, 'day') + ' you logged something this week.' : 'Log a few moments and this fills in.') + '</p></section>';
+    var P = practiceStats();
+    $('p-sub').textContent = P.first ? 'Since ' + MONTHS[P.first.getMonth()] + ' ' + P.first.getDate() + (P.first.getFullYear() !== new Date().getFullYear() ? ', ' + P.first.getFullYear() : '') : 'Your practice';
+    var html = practiceHtml(P);
+    html += '<p class="pp-week">This week</p>';
+    html += '<section class="card"><h2>Days the future won</h2><p>' + (logged.length ? 'You chose the future more than you repeated the past on ' + won + ' of the ' + plural(logged.length, 'day') + ' you logged something this week.' : 'Log a few moments and this fills in.') + '</p></section>';
     html += '<section class="card"><h2>What you logged</h2>' + rows.map(function (r) {
       return '<div class="stat" style="--c:' + r[2] + '"><div class="stat-top"><span>' + esc(r[0]) + '</span><span>' + plural(r[1], 'time') + '</span></div><div class="stat-bar"><i style="width:' + Math.round(r[1] / max * 100) + '%"></i></div></div>';
     }).join('') + (!rows.length ? '<p>Nothing logged in the last seven days.</p>' : none.length ? '<p class="stat-none">None this week: ' + esc(none.join(', ')) + '</p>' : '') + '</section>';
     html += '<section class="card"><span class="tag">Coming in the next build</span><h2>Talk it through</h2><p>A counsellor that reads what keeps showing up in your entries and helps you work through it. It will listen and reflect back; it will not replace a therapist.</p></section>';
     $('p-body').innerHTML = html;
+  }
+
+  // The practice in numbers (version 21), at the top of Patterns and in Settings. A day is won when it holds more
+  // choosing the future (gratitude, thinking of others) than repeating the past (the hard kinds). The streak is the one
+  // on the open eclipse (gratitude days, one rest day in any seven); the best streak follows the same rule.
+  function practiceStats() {
+    var days = {}, first = null;
+    function bump(at, kind) {
+      var d = new Date(at), k = dayKey(d), x = days[k] = days[k] || { f: 0, p: 0, g: 0 };
+      if (kind === 'gratitude') { x.f++; x.g++; } else if (kind === 'others') { x.f++; } else if (HARD.indexOf(kind) >= 0) { x.p++; }
+      if (!first || d < first) { first = d; }
+    }
+    live(DB.moments).forEach(function (m) { bump(m.at, 'gratitude'); });
+    live(DB.mind).forEach(function (m) { if (KINDS[m.kind]) { bump(m.at, m.kind); } });
+    var keys = Object.keys(days), won = 0, three = 0;
+    keys.forEach(function (k) { if (days[k].f > days[k].p) { won++; } if (days[k].g >= 3) { three++; } });
+    var st = streakInfo();
+    return { logged: keys.length, won: won, three: three, streak: st.count, best: Math.max(st.count, bestStreak(st.has)), first: first, st: st };
+  }
+  function bestStreak(has) {
+    var keys = Object.keys(has).sort();
+    if (!keys.length) { return 0; }
+    var d = keyDate(keys[0]), end = dayKey(startOfDay(new Date())), best = 0, run = 0, lastRest = -99, rested = false;
+    for (var i = 0; i < 4000; i++, d.setDate(d.getDate() + 1)) {
+      var k = dayKey(d);
+      if (has[k]) { run++; rested = false; if (run > best) { best = run; } }
+      else if (k === end) { break; }
+      else if (run && !rested && i - lastRest >= 7) { lastRest = i; rested = true; }
+      else { run = 0; rested = false; lastRest = -99; }
+      if (k === end) { break; }
+    }
+    return best;
+  }
+  function practiceHtml(P) {
+    var st = P.st, closed = !!reviewFor(dayKey(st.today));
+    var html = '<section class="pp-hero" aria-label="Days you won"><p class="pp-label">Days you won</p><p class="pp-big">' + P.won + '</p><p class="pp-line">' +
+      (P.logged ? 'The future beat the past on ' + P.won + ' of the ' + plural(P.logged, 'day') + ' you logged.' : 'Write a few moments and this fills in. A day is won when choosing the future beats repeating the past.') + '</p></section>';
+    html += '<section class="pp-streak" aria-label="Your streak"><div class="pp-st-top"><span class="pp-st-num">' + (P.streak || '') + '</span><span class="pp-st-label">' + (P.streak ? (P.streak === 1 ? 'day in a row' : 'days in a row') : 'Start a streak') + '</span></div>' +
+      '<svg class="st-week pp-week-stars" width="132" height="30" viewBox="0 0 132 30" role="img" aria-label="' + esc(weekLabel(st)) + '">' + weekStarsSvg(st, closed) + '</svg>' +
+      '<p class="pp-st-note">' + esc(streakNote(st)) + '</p></section>';
+    html += '<div class="pp-grid"><div><b>' + P.logged + '</b><span>' + (P.logged === 1 ? 'day logged' : 'days logged') + '</span></div><div><b>' + P.best + '</b><span>best streak</span></div><div><b>' + P.three + '</b><span>' + (P.three === 1 ? 'day' : 'days') + ' with three gratitudes</span></div></div>';
+    return html;
   }
 
   /* ---------- Reflections (the nightly review) ---------- */
@@ -2170,12 +2562,18 @@
     }
     return states;
   }
-  function paintStreak() {
-    var s = streakInfo(), svg = '', states = weekStates(s), restUsed = -1;
-    for (var i = 1; i < 7; i++) { if (s.restDays[i]) { restUsed = i; } }
-    svg += '<path d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
-    var closed = !!reviewFor(dayKey(s.today));
-    states.forEach(function (st, j) {
+  function restUsedOf(s) { var r = -1; for (var i = 1; i < 7; i++) { if (s.restDays[i]) { r = i; } } return r; }
+  function weekLabel(s) {
+    var lit = weekStates(s).filter(function (x) { return x === 'lit' || x === 'today'; }).length;
+    return 'This week: ' + lit + ' of 7 days lit' + (restUsedOf(s) > 0 ? ', one rest day' : '') + (s.todayLit ? ', today is lit' : ', today is not lit yet');
+  }
+  function streakNote(s) {
+    var restUsed = restUsedOf(s), restDay = restUsed > 0 ? WEEKDAYS[new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - restUsed).getDay()] : '';
+    return !s.todayLit ? (s.count ? 'Write one gratitude today to keep it going.' : 'One gratitude today lights the first star.') : restDay ? 'Rest day used on ' + restDay : '1 rest day in hand';
+  }
+  function weekStarsSvg(s, closed) {
+    var svg = '<path d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
+    weekStates(s).forEach(function (st, j) {
       var x = WEEK_PTS[j][0], y = WEEK_PTS[j][1];
       if (st === 'lit') { svg += '<circle cx="' + x + '" cy="' + y + '" r="2.6" fill="#EEC56C"/>'; }
       else if (st === 'rest') { svg += '<circle cx="' + x + '" cy="' + y + '" r="3" fill="none" stroke="#C9C4D8" stroke-width="1.2"/>'; }
@@ -2183,13 +2581,15 @@
       else if (st === 'today') { svg += '<circle cx="' + x + '" cy="' + y + '" r="8" fill="#F6D58A" opacity=".25"/><circle cx="' + x + '" cy="' + y + '" r="4" fill="#FFF1CC"/>' + (closed ? '<circle cx="' + x + '" cy="' + y + '" r="6.6" fill="none" stroke="#F6D58A" stroke-width="1"/>' : ''); }
       else { svg += '<circle class="st-todo" cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#EEC56C" stroke-width="1.2" stroke-dasharray="2 2"/>'; }
     });
-    $('st-week').innerHTML = svg;
-    var lit = states.filter(function (x) { return x === 'lit' || x === 'today'; }).length;
-    $('st-week').setAttribute('aria-label', 'This week: ' + lit + ' of 7 days lit' + (restUsed > 0 ? ', one rest day' : '') + (s.todayLit ? ', today is lit' : ', today is not lit yet'));
+    return svg;
+  }
+  function paintStreak() {
+    var s = streakInfo();
+    $('st-week').innerHTML = weekStarsSvg(s, !!reviewFor(dayKey(s.today)));
+    $('st-week').setAttribute('aria-label', weekLabel(s));
     $('st-num').textContent = s.count ? String(s.count) : '';
     $('st-label').textContent = s.count ? (s.count === 1 ? 'day in a row' : 'days in a row') : 'Start a streak';
-    var restDay = restUsed > 0 ? WEEKDAYS[new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - restUsed).getDay()] : '';
-    $('st-note').textContent = !s.todayLit ? (s.count ? 'Write one gratitude today to keep it going.' : 'One gratitude today lights the first star.') : restDay ? 'Rest day used on ' + restDay : '1 rest day in hand';
+    $('st-note').textContent = streakNote(s);
     // In the evening, a nudge to close the day (once there is something to reflect on)
     var h = new Date().getHours(), rd = reviewDay();
     $('nav-close').hidden = !((h >= 18 || h < 4) && !reviewFor(dayKey(rd)) && dayEntries(rd).length);
@@ -2204,6 +2604,10 @@
   var EXPORT_KEY = 'still2-last-export';
   function paintSettings() {
     if (!$('s-local')) { return; }
+    var P = practiceStats();
+    $('s-stats').innerHTML = '<span class="prof-head"><span class="prof-title">Your practice</span><span class="msr s-go">' + iconSvg('chevron_right') + '</span></span>' +
+      '<span class="prof-nums"><span><b class="won">' + P.won + '</b>' + (P.won === 1 ? 'day won' : 'days won') + '</span><span><b>' + P.streak + '</b>day streak</span><span><b>' + P.logged + '</b>' + (P.logged === 1 ? 'day logged' : 'days logged') + '</span></span>';
+    $('s-stats').setAttribute('aria-label', 'Your practice: ' + P.won + ' days won, a ' + P.streak + ' day streak, ' + P.logged + ' days logged. Opens Patterns.');
     $('s-local').setAttribute('aria-checked', LOCAL ? 'true' : 'false');
     $('s-local').disabled = DEMO;
     $('s-local-sub').textContent = DEMO ? 'Paused for demo mode' : LOCAL ? 'On · save a copy now and then' : SYNC.user ? 'Off · backed up to your account' : 'Off';
@@ -2212,6 +2616,7 @@
     try { var li = localStorage.getItem(EXPORT_KEY); if (li) { last = new Date(li); } } catch (e) {}
     $('s-export-sub').textContent = entryCount(n) + ' · ' + (last ? 'saved ' + ago(last) : 'not saved yet');
   }
+  $('s-stats').addEventListener('click', function () { go('patterns'); });
   var confirmRun = null;
   function confirmSheet(o) {
     $('c-title').textContent = o.title; $('c-text').textContent = o.text; $('c-ok').textContent = o.ok;
@@ -2363,13 +2768,13 @@
   }
   function show(id) {
     if (id !== current && current === 'review') { leaveReview(); }
+    if (id !== 'write') { endThree(true); }
     current = id;
     Array.prototype.forEach.call(document.querySelectorAll('.page'), function (p) { p.classList.toggle('active', p.id === 'page-' + id); });
     if (RENDER[id]) { dirty[id] = 1; }
     renderCurrent();
     paintOrbLabels();
-    runClock();
-    if (id === 'write') { placeKindWheel(); }
+    if (id === 'write') { placeKindWheel(); fitWrite(); }
     if (id === 'gratitude' || id === 'mind') { (id === 'gratitude' ? gTL : mTL).intro(app.classList.contains('via-orb') ? 760 : 80); }
   }
   // Moving between screens from a button inside a screen
@@ -2542,7 +2947,7 @@
   } catch (e) {}
   show('write');
   requestAnimationFrame(frame);
-  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } }); }
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); fitWrite(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } }); }
   // Opened from a reminder: go to Write (unless something is open mid-edit).
   // A check-in reminder's link says which kind and question it asked (?k=judging&q=0); Write opens on it.
   function reminderAsk(search) {

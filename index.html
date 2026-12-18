@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=20">
+<link rel="stylesheet" href="app.css?v=21">
 <style>
 /* Opening eclipse. The dark screen paints first, then the eclipse (STILL_ECLIPSE.boot()) fades in, with the sun and the lit
    edge of the rim turning once every 2s and the second layer of rays fading gently in and out. Only transform and opacity move,
@@ -62,7 +62,7 @@
   if (hand) { document.getElementById('boot').classList.add('hand'); }
 })();
 </script>
-<script src="eclipse.js?v=20"></script>
+<script src="eclipse.js?v=21"></script>
 <script>(function () {
   var b = document.getElementById('boot'), stage = b && b.querySelector('.b-stage');
   if (!stage || !window.STILL_ECLIPSE) { return; }
@@ -77,18 +77,13 @@
 
     <section class="page" id="page-write" aria-label="Write">
       <span class="w-wash" id="w-wash" aria-hidden="true"></span>
-      <header class="topbar centered">
-        <div class="when">
-          <p class="date" id="w-date"></p>
-          <p class="clock" id="w-clock"></p>
-        </div>
-      </header>
+      <span class="demo-dot" id="w-demo" aria-hidden="true" hidden></span>
       <div class="write">
         <div class="kind-wheel" id="w-kinds" role="group" aria-label="What you are writing. Swipe up or down to change."></div>
         <h1 class="display" id="w-ask">What are you grateful for?</h1>
         <label class="write-field">
           <span class="sr-only" id="w-text-label">Your moment</span>
-          <textarea id="w-text" rows="3" maxlength="4000" placeholder="Write it down, or tap the mic and say it"></textarea>
+          <textarea id="w-text" rows="1" maxlength="4000" placeholder="Write it down, or tap the mic and say it"></textarea>
         </label>
         <div class="write-actions">
           <button type="button" class="round-btn" id="w-mic" aria-label="Say it out loud"><span class="msr">mic</span></button>
@@ -113,6 +108,17 @@
           <button type="button" class="pill-btn tonal" id="w-listen-done">Done</button>
           <button type="button" class="pill-btn kind-btn" id="w-listen-save">Save moment</button>
         </div>
+      </div>
+      <div class="three" id="w-three" aria-hidden="true" hidden>
+        <span class="three-glow"></span>
+        <svg class="three-sky" viewBox="0 0 220 84" width="220" height="84" aria-hidden="true" focusable="false">
+          <path class="three-line" d="M30 56 L110 26 L190 50" fill="none" stroke="#F6D58A" stroke-width="1.2" stroke-linecap="round"></path>
+          <g class="three-star" style="--i:0"><circle class="three-halo" cx="30" cy="56" r="13" fill="#F6D58A"></circle><circle cx="30" cy="56" r="5" fill="#FFE9B3"></circle></g>
+          <g class="three-star" style="--i:1"><circle class="three-halo" cx="110" cy="26" r="13" fill="#F6D58A"></circle><circle cx="110" cy="26" r="5" fill="#FFE9B3"></circle></g>
+          <g class="three-star last" style="--i:2"><circle class="three-halo" cx="190" cy="50" r="15" fill="#F6D58A"></circle><path class="three-flare" d="M190 30 L192 48 L210 50 L192 52 L190 70 L188 52 L170 50 L188 48 Z" fill="#FFF8E6"></path><circle cx="190" cy="50" r="6" fill="#FFF8E6"></circle></g>
+        </svg>
+        <p class="three-title">Three for today.</p>
+        <p class="three-sub" id="w-three-sub"></p>
       </div>
     </section>
 
@@ -150,6 +156,7 @@
         <h1 class="title">Settings</h1>
       </header>
       <div class="settings">
+        <button type="button" class="prof" id="s-stats" aria-label="Your practice. Open Patterns."></button>
         <section class="s-group" aria-labelledby="s-you">
           <h2 class="s-label" id="s-you">You</h2>
           <div class="s-card">
@@ -232,7 +239,7 @@
     <section class="page" id="page-patterns" aria-label="Patterns">
       <header class="pagehead">
         <h1 class="title">Patterns</h1>
-        <p class="muted small">Your last seven days</p>
+        <p class="muted small" id="p-sub">Your practice</p>
       </header>
       <div class="patterns" id="p-body"></div>
     </section>
@@ -284,14 +291,56 @@
     <div class="scrim" data-close></div>
     <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="edit-when" id="edit-bubble">
       <div class="edit-top">
-        <p class="edit-when" id="edit-when"></p>
+        <div class="edit-when" id="edit-when">
+          <span class="when-chip"><span class="when-label" id="edit-date-label" aria-hidden="true"></span><input type="date" id="edit-date"></span>
+          <span class="when-chip"><span class="when-label" id="edit-time-label" aria-hidden="true"></span><input type="time" id="edit-time"></span>
+        </div>
+        <b class="edit-kind" id="edit-kind" hidden>Gratitude</b>
         <div class="mini-wheel" id="edit-kinds" role="group" aria-label="Kind. Swipe up or down, or tap for the next one." hidden></div>
       </div>
       <label class="edit-field"><span class="sr-only">Text</span><textarea id="edit-text" rows="2" maxlength="4000"></textarea></label>
       <div class="edit-actions">
         <button type="button" class="text-btn danger" id="edit-delete">Delete</button>
-        <button type="button" class="pill-btn sm" id="edit-save">Save</button>
+        <span class="edit-right">
+          <button type="button" class="icon-btn" id="edit-share" aria-label="Share it"><span class="msr">share</span></button>
+          <button type="button" class="pill-btn sm" id="edit-save">Save</button>
+        </span>
       </div>
+    </div>
+  </div>
+
+  <div class="sheet tall" id="sheet-share" aria-hidden="true">
+    <div class="scrim" data-close></div>
+    <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="sh-title" aria-describedby="sh-sub">
+      <div class="sheet-head"><h2 id="sh-title">Share</h2><button type="button" class="icon-btn" data-close aria-label="Close"><span class="msr">close</span></button></div>
+      <p class="sh-sub" id="sh-sub"></p>
+      <div class="sh-top">
+        <div class="sh-preview" id="sh-preview"><canvas id="sh-canvas" width="1080" height="1920" role="img" aria-label="Preview of what you will share"></canvas></div>
+        <div class="sh-side">
+          <p class="field-label" id="sh-corner-label">Pick a corner</p>
+          <div class="sh-corners" id="sh-corners" role="radiogroup" aria-labelledby="sh-corner-label">
+            <button type="button" class="sh-corner" role="radio" data-c="tl" aria-label="Top left"><i></i></button>
+            <button type="button" class="sh-corner" role="radio" data-c="tr" aria-label="Top right"><i></i></button>
+            <button type="button" class="sh-corner" role="radio" data-c="bl" aria-label="Bottom left"><i></i></button>
+            <button type="button" class="sh-corner" role="radio" data-c="br" aria-label="Bottom right"><i></i></button>
+          </div>
+          <p class="sh-hint">The words sit in that corner, with the star line along both edges.</p>
+        </div>
+      </div>
+      <button type="button" class="switch-row" id="sh-bal" role="switch" aria-checked="true" aria-describedby="sh-bal-sub">
+        <span class="switch-text"><span class="switch-label">Add the day’s balance</span><span class="switch-sub" id="sh-bal-sub"></span></span>
+        <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
+      </button>
+      <div class="sh-photo">
+        <button type="button" class="s-row" id="sh-photo"><span class="msr s-icon">add_photo_alternate</span><span class="s-text"><span class="s-title" id="sh-photo-title">Add your photo</span><span class="s-sub" id="sh-photo-sub">Or share the see-through sticker on its own</span></span></button>
+        <button type="button" class="icon-btn" id="sh-photo-x" aria-label="Remove the photo" hidden><span class="msr">hide_image</span></button>
+        <input type="file" id="sh-file" accept="image/*" hidden>
+      </div>
+      <div class="sh-actions">
+        <button type="button" class="pill-btn tonal" id="sh-save">Save image</button>
+        <button type="button" class="pill-btn" id="sh-go">Share</button>
+      </div>
+      <button type="button" class="text-btn" id="sh-copy" hidden><span class="msr">content_copy</span>Copy the sticker</button>
     </div>
   </div>
 
@@ -385,8 +434,8 @@
 
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="icons.js?v=20"></script>
-<script src="vendor/supabase.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="icons.js?v=21"></script>
+<script src="vendor/supabase.js?v=21"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>
