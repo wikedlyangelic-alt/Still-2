@@ -592,3 +592,4 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .mb-f b { color: var(--gold-hi); }
 .mb-p b { color: #FF9C8E; }
 .mb-note { margin: 0; max-width: 30ch; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.mb-litL, .mb-darkR { transform-box: view-box; transform-origin: 100px 100px; }

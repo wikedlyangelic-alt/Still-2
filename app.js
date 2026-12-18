@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 22; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 23; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -2340,12 +2340,15 @@
       '<div class="bal-nums" aria-hidden="true"><span class="bal-f"><b>' + f + '</b>Choosing the future</span><span class="bal-p"><b>' + p + '</b>Repeating the past</span></div>' +
       '<div class="bal-bar' + (empty ? ' empty' : '') + '" aria-hidden="true"><i class="f" style="flex-grow:' + (empty ? 1 : f || 0.0001) + '"></i><i class="p" style="flex-grow:' + (empty ? 1 : p || 0.0001) + '"></i></div></div>';
   }
-  // Tonight's moon (version 22, Andrew's pick from "Still: Reflections balance ideas"): the day's balance as a moon,
-  // lit from the left. The lit share is choosing the future out of everything you logged today; the dark right side is
-  // repeating the past. It is a dark disc, a lit left half, and two ellipses that only ever change in width (scaleX), so
-  // the phase moves by transform alone: a dark one covering into the lit half (a crescent) or a lit one bulging into the
-  // dark half (gibbous). Each time Reflections opens it plays: dark, then quickly new to full, then it pulls back to
-  // tonight's real phase (`playMoon`).
+  // Tonight's moon (versions 22–23, Andrew's pick from "Still: Reflections balance ideas"): the day's balance as a moon.
+  // It ends lit on the left, the way a waning moon is: the lit share is choosing the future out of everything you
+  // logged today, and the dark right side is repeating the past. Each time Reflections opens it runs one way only, like a
+  // real month in a couple of seconds: new moon, waxing (lit from the right) to full, then waning (the shadow comes in
+  // from the right) until it reaches tonight's phase, slowing as it gets close (`playMoon`). The edge between light and
+  // dark only ever moves right to left.
+  // The shapes: a dark disc, a lit half on each side (one at a time), and four ellipses, each clipped to one half, that
+  // only change width (scaleX): dark ones make a crescent, lit ones make it gibbous. So the phase moves by transform
+  // and opacity alone.
   var moonPlay = false, moonDelay = 0;
   function moonShape(f, p) {
     var frac = f + p ? f / (f + p) : 0;
@@ -2357,17 +2360,20 @@
     var aria = empty ? 'Tonight’s moon is dark. Nothing logged yet.' : 'Tonight’s moon is ' + Math.round(m.frac * 100) + ' percent lit: choosing the future ' + f + ', repeating the past ' + p;
     return '<div class="moonbal" role="img" aria-label="' + esc(aria) + '" data-f="' + f + '" data-p="' + p + '">' +
       '<svg class="mb-svg" viewBox="0 0 200 200" width="196" height="196" aria-hidden="true" focusable="false"><defs>' +
-        '<radialGradient id="mb-lit" gradientUnits="userSpaceOnUse" cx="72" cy="80" r="104"><stop offset="0" stop-color="#FFF6DC"/><stop offset=".55" stop-color="#F6D58A"/><stop offset="1" stop-color="#C99A3E"/></radialGradient>' +
+        '<radialGradient id="mb-lit" gradientUnits="userSpaceOnUse" cx="100" cy="84" r="100"><stop offset="0" stop-color="#FFF6DC"/><stop offset=".55" stop-color="#F6D58A"/><stop offset="1" stop-color="#C99A3E"/></radialGradient>' +
         '<radialGradient id="mb-glow" cx="50%" cy="50%" r="50%"><stop offset=".55" stop-color="#F6D58A" stop-opacity=".24"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>' +
-        '<clipPath id="mb-disc"><circle cx="100" cy="100" r="70"/></clipPath><clipPath id="mb-l"><rect x="0" y="0" width="101.4" height="200"/></clipPath><clipPath id="mb-r"><rect x="100" y="0" width="100" height="200"/></clipPath>' +
+        '<clipPath id="mb-disc"><circle cx="100" cy="100" r="70"/></clipPath><clipPath id="mb-l"><rect x="0" y="0" width="101.4" height="200"/></clipPath><clipPath id="mb-r"><rect x="100" y="0" width="100" height="200"/></clipPath><clipPath id="mb-r2"><rect x="98.6" y="0" width="101.4" height="200"/></clipPath><clipPath id="mb-l2"><rect x="0" y="0" width="100" height="200"/></clipPath>' +
       '</defs>' +
       '<circle class="mb-glow" cx="100" cy="100" r="99" fill="url(#mb-glow)" style="opacity:' + (empty ? 0 : (0.3 + m.frac * 0.7)).toFixed(2) + '"/>' +
       '<g class="mb-body"><circle cx="100" cy="100" r="70" fill="#1C1830"/>' +
       '<circle class="mb-rim" cx="100" cy="100" r="70" fill="none" stroke="#FF9C8E" stroke-width="1" style="opacity:' + (p ? 0.15 + (1 - m.frac) * 0.5 : 0).toFixed(2) + '"/>' +
       '<g clip-path="url(#mb-disc)">' +
-        '<rect x="29" y="29" width="71.8" height="142" fill="url(#mb-lit)"/>' +
+        '<rect class="mb-halfL" x="29" y="29" width="71.8" height="142" fill="url(#mb-lit)"/>' +
+        '<rect class="mb-halfR" x="99.2" y="29" width="71.8" height="142" fill="url(#mb-lit)" style="opacity:0"/>' +
         '<g clip-path="url(#mb-r)"><ellipse class="mb-lit" cx="100" cy="100" rx="70.5" ry="70.5" fill="url(#mb-lit)" style="transform:scaleX(' + m.lit.toFixed(3) + ')"/></g>' +
+        '<g clip-path="url(#mb-l2)"><ellipse class="mb-litL" cx="100" cy="100" rx="70.5" ry="70.5" fill="url(#mb-lit)" style="transform:scaleX(0)"/></g>' +
         '<g clip-path="url(#mb-l)"><ellipse class="mb-dark" cx="100" cy="100" rx="70.5" ry="70.5" fill="#1C1830" style="transform:scaleX(' + m.dark.toFixed(3) + ')"/></g>' +
+        '<g clip-path="url(#mb-r2)"><ellipse class="mb-darkR" cx="100" cy="100" rx="70.5" ry="70.5" fill="#1C1830" style="transform:scaleX(0)"/></g>' +
       '</g>' +
       '<circle cx="100" cy="100" r="70" fill="none" stroke="#FFFFFF" stroke-width=".6" opacity=".1"/></g>' +
       '</svg>' +
@@ -2380,32 +2386,57 @@
     if (!box || !canMove(box)) { return; }
     var f = +box.getAttribute('data-f'), p = +box.getAttribute('data-p');
     if (!f && !p) { return; }
-    var m = moonShape(f, p), lit = box.querySelector('.mb-lit'), dark = box.querySelector('.mb-dark');
-    var D = delay || 0, HOLD = 220, RISE = 900, FULL = 200, BACK = 800, T = HOLD + RISE + FULL + BACK;
-    var o = function (ms) { return ms / T; }, sx = function (k) { return 'scaleX(' + k.toFixed(3) + ')'; };
-    var IN = 'cubic-bezier(.45, 0, 1, 1)', OUT = 'cubic-bezier(0, 0, .3, 1)';
-    var a = HOLD, mid = HOLD + RISE / 2, full = HOLD + RISE, back = full + FULL;
-    // new to full: the dark ellipse narrows away (the lit crescent grows to half), then the lit one widens (half to full)
-    var darkK = [{ offset: 0, transform: sx(1) }, { offset: o(a), transform: sx(1), easing: IN }, { offset: o(mid), transform: sx(0) }];
-    var litK = [{ offset: 0, transform: sx(0) }, { offset: o(mid), transform: sx(0), easing: OUT }, { offset: o(full), transform: sx(1) }, { offset: o(back), transform: sx(1), easing: m.frac >= 0.5 ? OUT : IN }];
-    // then it pulls back to tonight's phase, through the half if it has to
-    if (m.frac >= 0.5) { litK.push({ offset: 1, transform: sx(m.lit) }); darkK.push({ offset: 1, transform: sx(0) }); }
-    else {
-      var cross = back + BACK * 0.5 / (1 - m.frac);
-      litK.push({ offset: o(cross), transform: sx(0) }, { offset: 1, transform: sx(0) });
-      darkK.push({ offset: o(cross), transform: sx(0), easing: OUT }, { offset: 1, transform: sx(m.dark) });
+    var frac = moonShape(f, p).frac;
+    // the path, in lit-fraction steps: 0 → 1 waxing to full, then 1 → frac waning. One easing over the whole run, fast
+    // at first and slowing right down as it reaches tonight's phase.
+    var L = 2 - frac, HOLD = 240, MOVE = Math.round(1100 + 520 * L), T = HOLD + MOVE, D = delay || 0;
+    var ease = function (t) { return 1 - Math.pow(1 - t, 4); }, uneased = function (v) { return 1 - Math.pow(1 - v, 0.25); };
+    // what each shape looks like at a point on the path (pos), drawn waxing up to full and waning after it
+    var at = function (pos, waning) {
+      var st = { hl: 0, hr: 0, litL: 0, litR: 0, darkL: 0, darkR: 0 };
+      if (!waning) {           // lit on the right, the edge moving right to left
+        var q = pos; st.hr = 1;
+        if (q <= 0.5) { st.darkR = 1 - 2 * q; } else { st.litL = 2 * q - 1; }
+        st.q = q;
+      } else {                 // full, then the shadow comes in from the right
+        var w = 2 - pos; st.hl = 1;
+        if (w >= 0.5) { st.litR = 2 * w - 1; } else { st.darkL = 1 - 2 * w; }
+        st.q = w;
+      }
+      return st;
+    };
+    var stops = [{ o: 0, s: at(0, false) }, { o: HOLD / T, s: at(0, false) }], N = 44, tFull = L <= 1 ? 1 : uneased(1 / L);
+    for (var i = 1; i <= N; i++) {
+      var t = i / N, prev = (i - 1) / N;
+      if (tFull > prev && tFull <= t) {
+        // full moon: switch from the waxing shapes to the waning ones in the same instant (both draw a full disc)
+        stops.push({ o: (HOLD + tFull * MOVE) / T, s: at(1, false) }, { o: (HOLD + tFull * MOVE) / T, s: at(1, true) });
+        if (t === tFull) { continue; }
+      }
+      var pos = L * ease(t);
+      stops.push({ o: (HOLD + t * MOVE) / T, s: at(pos, pos >= 1) });
     }
-    move(lit, litK, { duration: T, delay: D, easing: 'linear', fill: 'backwards' });
-    move(dark, darkK, { duration: T, delay: D, easing: 'linear', fill: 'backwards' });
-    // the whole moon comes forward as it fills and settles back as the light pulls back; its glow follows the light
-    move(box.querySelector('.mb-body'), [{ transform: 'scale(.96)' }, { transform: 'scale(.96)', offset: o(a) }, { transform: 'scale(1.06)', offset: o(full) }, { transform: 'scale(1.06)', offset: o(back) }, { transform: 'scale(1)' }], { duration: T, delay: D, easing: 'ease-in-out', fill: 'backwards' });
+    stops[stops.length - 1].o = 1;
+    var frames = function (key, kind) {
+      return stops.map(function (x) { var v = x.s[key]; return kind === 'o' ? { offset: x.o, opacity: v } : { offset: x.o, transform: 'scaleX(' + v.toFixed(4) + ')' }; });
+    };
+    var opt = { duration: T, delay: D, easing: 'linear', fill: 'backwards' };
+    move(box.querySelector('.mb-halfL'), frames('hl', 'o'), opt);
+    move(box.querySelector('.mb-halfR'), frames('hr', 'o'), opt);
+    move(box.querySelector('.mb-litL'), frames('litL'), opt);
+    move(box.querySelector('.mb-lit'), frames('litR'), opt);
+    move(box.querySelector('.mb-dark'), frames('darkL'), opt);
+    move(box.querySelector('.mb-darkR'), frames('darkR'), opt);
+    // its glow follows how much is lit; the moon comes forward a little as it fills and settles back as it wanes
     var g = box.querySelector('.mb-glow'), gEnd = parseFloat(g.style.opacity) || 0;
-    move(g, [{ opacity: 0 }, { opacity: 0, offset: o(a) }, { opacity: 1, offset: o(full) }, { opacity: 1, offset: o(back) }, { opacity: gEnd }], { duration: T, delay: D, easing: 'ease-in-out', fill: 'backwards' });
+    move(g, stops.map(function (x, j) { return { offset: x.o, opacity: j === stops.length - 1 ? gEnd : 0.25 + 0.75 * x.s.q }; }), opt);
+    var oFull = (HOLD + tFull * MOVE) / T;
+    move(box.querySelector('.mb-body'), [{ transform: 'scale(.96)' }, { transform: 'scale(.96)', offset: HOLD / T }, { transform: 'scale(1.05)', offset: oFull }, { transform: 'scale(1)' }], { duration: T, delay: D, easing: 'cubic-bezier(.25, .1, .25, 1)', fill: 'backwards' });
     var rim = box.querySelector('.mb-rim'), rEnd = parseFloat(rim.style.opacity) || 0;
-    move(rim, [{ opacity: 0 }, { opacity: 0, offset: o(back) }, { opacity: rEnd }], { duration: T, delay: D, easing: 'ease', fill: 'backwards' });
+    move(rim, [{ opacity: 0 }, { opacity: 0, offset: Math.min(0.98, oFull) }, { opacity: rEnd }], { duration: T, delay: D, easing: 'ease', fill: 'backwards' });
     // the words wait for the moon to settle
-    rise(box.querySelector('.mb-head'), D + T - 260, 10);
-    rise(box.querySelector('.mb-nums'), D + T - 160, 8);
+    rise(box.querySelector('.mb-head'), D + T - 280, 10);
+    rise(box.querySelector('.mb-nums'), D + T - 180, 8);
   }
   function nightName(day) {
     var diff = Math.round((startOfDay(new Date()) - startOfDay(day)) / 86400000);
