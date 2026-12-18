@@ -614,6 +614,18 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .sh-spot-name { margin: 0; font-size: 13.5px; color: var(--on); }
 .sh-hint { margin: 0; font-size: 12px; line-height: 1.45; color: var(--faint); }
 #sheet-share .switch-row { min-height: 64px; padding: 10px 16px 10px 18px; }
+.sh-wordbox { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.sh-wordbox .s-row { border-bottom: none; padding-left: 4px; }
+.sh-chev { flex: none; width: 24px; height: 24px; margin-left: auto; color: var(--muted); transition: transform 260ms var(--ease); }
+.sh-chev svg { width: 100%; height: 100%; fill: currentColor; }
+#sh-words-btn[aria-expanded="true"] .sh-chev { transform: rotate(90deg); }
+.sh-words { display: flex; flex-direction: column; gap: 12px; padding: 2px 0 16px; }
+.sh-words[hidden] { display: none; }
+.sh-words input:focus, .sh-words textarea:focus { outline: none; border-color: var(--c, var(--primary)); }
+.sh-words textarea { min-height: 96px; padding: 12px 16px; border: 1px solid #3A3552; border-radius: 14px; background: #100E1B; color: var(--on); font: italic 400 18px/1.35 var(--serif); resize: none; }
+.sh-tags.chips.wrap { padding: 0; margin-top: -2px; }
+.sh-tags .chip[aria-pressed="true"] { border-color: var(--c); }
+.sh-words-reset { align-self: flex-start; margin: -4px 0 0 -8px; }
 .sh-photo { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .sh-photo .s-row { flex: 1; min-width: 0; border-bottom: none; padding-left: 4px; }
 .sh-actions { display: flex; gap: 10px; }

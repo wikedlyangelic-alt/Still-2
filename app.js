@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 28; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 29; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -1956,13 +1956,26 @@
   // With no photo it is a see-through PNG to lay over any photo; with your photo it is one picture (JPEG).
   // Share hands the file to the phone's share sheet; Save image downloads it. The corner and the switch are remembered.
   var SHARE_KEY = 'still2-share';
-  var SH = { table: null, id: null, corner: 'bl', bal: true, photo: null, photoUrl: null, busy: false, e: null, dark: false, darkSet: false };
+  // Change the words (version 29, Andrew's ask): the top line and the entry's words can be changed before sharing.
+  // A changed top line is remembered for that kind (SH.tags, saved with the share prefs); changed words are for this
+  // picture only (SH.text). Neither ever touches the journal.
+  var SH = { table: null, id: null, corner: 'bl', bal: true, photo: null, photoUrl: null, busy: false, e: null, dark: false, darkSet: false, tags: {}, text: null, words: false };
   try {
     var shPrefs = JSON.parse(localStorage.getItem(SHARE_KEY) || '{}') || {};
     if (/^([tb][lr]|c)$/.test(shPrefs.corner)) { SH.corner = shPrefs.corner; }
     if (shPrefs.bal === false) { SH.bal = false; }
+    if (shPrefs.tags && typeof shPrefs.tags === 'object') {
+      Object.keys(shPrefs.tags).forEach(function (k) { if (KINDS[k] && typeof shPrefs.tags[k] === 'string') { SH.tags[k] = shPrefs.tags[k].slice(0, 48); } });
+    }
   } catch (e) {}
-  function keepShare() { try { localStorage.setItem(SHARE_KEY, JSON.stringify({ corner: SH.corner, bal: SH.bal })); } catch (e) {} }
+  function keepShare() { try { localStorage.setItem(SHARE_KEY, JSON.stringify({ corner: SH.corner, bal: SH.bal, tags: SH.tags })); } catch (e) {} }
+  // ideas for the top line, by kind; '' means no top line
+  function tagIdeas(kind, today) {
+    var K = KINDS[kind], list = kind === 'gratitude' ? [today ? 'Today I’m grateful for' : 'I was grateful for', 'Grateful for', 'Thankful for', 'Today’s gratitude', 'Counting my blessings'] :
+      kind === 'others' ? [today ? 'Today I thought of others' : 'Thinking of others', 'Thinking of you', 'Showing up for someone', 'A little kindness'] :
+      ['Noticing my ' + K.short, 'Working on my ' + K.short, 'Letting go of my ' + K.short, 'Learning from my ' + K.short];
+    return list.filter(function (t, i) { return list.indexOf(t) === i; }).concat(['']);
+  }
   function shareEntry() {
     var m = findEntry(SH.table, SH.id);
     if (!m || m.deleted_at) { return null; }
@@ -1974,9 +1987,9 @@
     live(DB.moments).forEach(function (x) { seen[dayKey(new Date(x.at))] = 1; });
     live(DB.mind).forEach(function (x) { seen[dayKey(new Date(x.at))] = 1; });
     var n = Object.keys(seen).filter(function (k) { return k <= key; }).length;
-    var gold = kind === 'gratitude';
+    var gold = kind === 'gratitude', tag = SH.tags[kind] != null ? SH.tags[kind] : label, own = SH.text != null && SH.text.trim() ? SH.text.trim() : m.text;
     return {
-      text: m.text, kind: kind, key: key, label: label, future: c.future, past: c.past, dayN: Math.max(1, n),
+      text: own, orig: m.text, kind: kind, key: key, label: tag.trim(), defLabel: label, today: today, future: c.future, past: c.past, dayN: Math.max(1, n),
       line: gold ? '#F6D58A' : K.color, hi: gold ? '#FFF1CC' : hexMix(K.color, '#FFFFFF', 0.6),
       tag: gold ? '#FFE9B3' : hexMix(K.color, '#FFFFFF', 0.45), star: gold ? '#FFF8E6' : hexMix(K.color, '#FFFFFF', 0.85)
     };
@@ -2035,8 +2048,8 @@
     x.setTransform(S, 0, 0, S, 0, 0);
     x.font = entryFont;
     var lines = wrapLines(x, e.text, maxW, fs >= 25 ? 6 : 9);
-    var labH = 13, gap = 8.4, footH = 16, lineH = mid ? 22 : 0;
-    var total = labH + gap + lines.length * lh + (mid ? lineH : 3.6) + gap + footH;
+    var labH = e.label ? 13 : 0, gap = 8.4, footH = 16, lineH = mid ? 22 : 0;
+    var total = labH + (e.label ? gap : 0) + lines.length * lh + (mid ? lineH : 3.6) + gap + footH;
     var tx = mid ? 180 : right ? 360 - 45.6 : 45.6, ty = mid ? Math.max(70, 268 - total / 2) : top ? 52.8 : 640 - 52.8 - total;
     var tw = mid ? Math.max.apply(null, lines.map(function (l) { return x.measureText(l).width; }).concat([252])) : maxW;
     if (mid) {
@@ -2084,9 +2097,15 @@
     x.textAlign = align; x.textBaseline = 'alphabetic';
     var crisp = function (blur, paint) { x.save(); x.shadowColor = P.halo; x.shadowBlur = blur * S; x.shadowOffsetY = (SH.dark ? 0 : 1.2) * S; paint(); x.restore(); };
     var y = ty;
-    x.font = '600 13px "Roboto Flex", system-ui, sans-serif';
-    crisp(2.4, function () { x.fillStyle = P.tag; x.fillText(e.label, tx, y + 11); });
-    y += labH + gap;
+    if (e.label) {
+      // a long top line of your own gets smaller to fit (down to 10px), then ends with an ellipsis
+      var ls = 13;
+      x.font = '600 13px "Roboto Flex", system-ui, sans-serif';
+      while (ls > 10 && x.measureText(e.label).width > maxW) { ls -= 0.5; x.font = '600 ' + ls + 'px "Roboto Flex", system-ui, sans-serif'; }
+      var lab = wrapLines(x, e.label, maxW, 1)[0] || '';
+      crisp(2.4, function () { x.fillStyle = P.tag; x.fillText(lab, tx, y + 11); });
+      y += labH + gap;
+    }
     x.font = entryFont;
     lines.forEach(function (l, i) { crisp(3.6, function () { x.fillStyle = P.text; x.fillText(l, tx, y + i * lh + fs * 0.86); }); });
     y += lines.length * lh;
@@ -2146,6 +2165,20 @@
     $('sh-dark').setAttribute('aria-checked', SH.dark ? 'true' : 'false');
     $('sh-dark-sub').textContent = SH.photo && !SH.darkSet ? (SH.dark ? 'On, because your photo is bright there' : 'For bright photos') : 'For bright photos';
     $('sh-bal-sub').textContent = 'Future ' + e.future + ' · Past ' + e.past;
+    var changed = e.text !== e.orig || e.label !== e.defLabel;
+    $('sh-words-btn').setAttribute('aria-expanded', SH.words ? 'true' : 'false');
+    $('sh-words-sub').textContent = changed ? 'Changed for sharing. Your journal stays as it is.' : 'The top line and your words. Your journal stays as it is.';
+    $('sh-words').hidden = !SH.words;
+    $('sh-words').style.setProperty('--c', e.line);
+    if (SH.words) {
+      var ideas = tagIdeas(e.kind, e.today), cur = e.label, sig = ideas.join('|');
+      if ($('sh-tags').getAttribute('data-sig') !== sig) {
+        $('sh-tags').setAttribute('data-sig', sig);
+        $('sh-tags').innerHTML = ideas.map(function (t) { return '<button type="button" class="chip" data-tag="' + esc(t) + '" aria-pressed="false">' + (t ? esc(t) : 'No top line') + '</button>'; }).join('');
+      }
+      Array.prototype.forEach.call($('sh-tags').children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-tag') === cur)); });
+      $('sh-words-reset').hidden = !changed;
+    }
     $('sh-photo-title').textContent = SH.photo ? 'Change the photo' : 'Add your photo';
     $('sh-photo-sub').textContent = SH.photo ? 'Shared as one picture' : 'Or share the see-through sticker on its own';
     $('sh-photo-x').hidden = !SH.photo;
@@ -2157,7 +2190,7 @@
   }
   function openShare(table, id) {
     if (!findEntry(table, id)) { return; }
-    SH.table = table; SH.id = id; SH.darkSet = false; SH.dark = false; dropPhoto();
+    SH.table = table; SH.id = id; SH.darkSet = false; SH.dark = false; SH.text = null; SH.words = false; dropPhoto();
     paintShare();
     openSheet('sheet-share');
   }
@@ -2191,6 +2224,47 @@
   });
   $('sh-bal').addEventListener('click', function () { SH.bal = !SH.bal; keepShare(); paintShare(); });
   $('sh-dark').addEventListener('click', function () { SH.dark = !SH.dark; SH.darkSet = true; paintShare(); });
+  // Change the words
+  var shRaf = 0;
+  function sharePaintSoon() { if (!shRaf) { shRaf = requestAnimationFrame(function () { shRaf = 0; paintShare(); }); } }
+  function fillWords() {
+    var e = shareEntry();
+    if (!e) { return; }
+    $('sh-tag').value = e.label; $('sh-text').value = e.text; fitShareText();
+  }
+  function fitShareText() { var t = $('sh-text'); t.style.height = 'auto'; t.style.height = Math.min(220, Math.max(96, t.scrollHeight + 2)) + 'px'; }
+  function setTag(v) {
+    var e = SH.e || shareEntry();
+    if (!e) { return; }
+    v = String(v).slice(0, 48);
+    if (v.trim() === e.defLabel) { delete SH.tags[e.kind]; } else { SH.tags[e.kind] = v; }
+    keepShare();
+  }
+  $('sh-words-btn').addEventListener('click', function () {
+    SH.words = !SH.words; paintShare();
+    if (SH.words) {
+      fillWords();
+      if (canMove($('sh-words'))) { rise($('sh-words')); }
+    }
+  });
+  $('sh-tag').addEventListener('input', function () { setTag($('sh-tag').value); sharePaintSoon(); });
+  $('sh-text').addEventListener('input', function () {
+    var e = SH.e || shareEntry(), v = $('sh-text').value;
+    SH.text = e && v.trim() === e.orig.trim() ? null : v;
+    fitShareText(); sharePaintSoon();
+  });
+  $('sh-text').addEventListener('blur', function () { if (!$('sh-text').value.trim()) { SH.text = null; fillWords(); paintShare(); } });
+  $('sh-tags').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-tag]');
+    if (!b) { return; }
+    setTag(b.getAttribute('data-tag')); paintShare(); $('sh-tag').value = SH.e ? SH.e.label : '';
+  });
+  $('sh-words-reset').addEventListener('click', function () {
+    var e = SH.e || shareEntry();
+    if (!e) { return; }
+    delete SH.tags[e.kind]; SH.text = null; keepShare(); paintShare(); fillWords();
+    toast('Back to the original words.');
+  });
   $('sh-photo').addEventListener('click', function () { $('sh-file').value = ''; $('sh-file').click(); });
   $('sh-photo-x').addEventListener('click', function () { dropPhoto(); paintShare(); });
   $('sh-file').addEventListener('change', function () {
