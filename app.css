@@ -580,3 +580,15 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 #sh-copy { align-self: center; display: inline-flex; align-items: center; gap: 8px; margin-top: -6px; }
 #sh-copy .msr { font-size: 18px; }
 .tl-item[data-id] { cursor: pointer; }
+
+/* tonight's moon (version 22): the day's balance in Reflections, lit from the left */
+.moonbal { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 2px 0 6px; padding: 6px 0 16px; border-bottom: 1px solid var(--line); text-align: center; }
+.mb-svg { display: block; overflow: visible; }
+.mb-body, .mb-lit, .mb-dark { transform-box: view-box; transform-origin: 100px 100px; }
+.mb-head { margin: 0; font: 400 24px/1.2 var(--serif); color: #F1ECFF; }
+.mb-nums { display: flex; justify-content: center; gap: 24px; font-size: 13px; color: var(--muted); }
+.mb-nums span { display: inline-flex; align-items: baseline; gap: 7px; }
+.mb-nums b { font: 400 22px/1 var(--serif); }
+.mb-f b { color: var(--gold-hi); }
+.mb-p b { color: #FF9C8E; }
+.mb-note { margin: 0; max-width: 30ch; font-size: 13px; line-height: 1.45; color: var(--muted); }

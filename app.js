@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 21; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 22; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -2340,6 +2340,73 @@
       '<div class="bal-nums" aria-hidden="true"><span class="bal-f"><b>' + f + '</b>Choosing the future</span><span class="bal-p"><b>' + p + '</b>Repeating the past</span></div>' +
       '<div class="bal-bar' + (empty ? ' empty' : '') + '" aria-hidden="true"><i class="f" style="flex-grow:' + (empty ? 1 : f || 0.0001) + '"></i><i class="p" style="flex-grow:' + (empty ? 1 : p || 0.0001) + '"></i></div></div>';
   }
+  // Tonight's moon (version 22, Andrew's pick from "Still: Reflections balance ideas"): the day's balance as a moon,
+  // lit from the left. The lit share is choosing the future out of everything you logged today; the dark right side is
+  // repeating the past. It is a dark disc, a lit left half, and two ellipses that only ever change in width (scaleX), so
+  // the phase moves by transform alone: a dark one covering into the lit half (a crescent) or a lit one bulging into the
+  // dark half (gibbous). Each time Reflections opens it plays: dark, then quickly new to full, then it pulls back to
+  // tonight's real phase (`playMoon`).
+  var moonPlay = false, moonDelay = 0;
+  function moonShape(f, p) {
+    var frac = f + p ? f / (f + p) : 0;
+    return { frac: frac, lit: frac > 0.5 ? 2 * frac - 1 : 0, dark: frac < 0.5 ? 1 - 2 * frac : 0 };
+  }
+  function moonBlock(f, p) {
+    var m = moonShape(f, p), empty = !f && !p;
+    var head = empty ? 'A new moon so far' : !p ? 'A full moon tonight' : m.frac > 0.6 ? 'Mostly lit tonight' : m.frac >= 0.4 ? 'Half lit tonight' : 'Mostly in shadow tonight';
+    var aria = empty ? 'Tonight’s moon is dark. Nothing logged yet.' : 'Tonight’s moon is ' + Math.round(m.frac * 100) + ' percent lit: choosing the future ' + f + ', repeating the past ' + p;
+    return '<div class="moonbal" role="img" aria-label="' + esc(aria) + '" data-f="' + f + '" data-p="' + p + '">' +
+      '<svg class="mb-svg" viewBox="0 0 200 200" width="196" height="196" aria-hidden="true" focusable="false"><defs>' +
+        '<radialGradient id="mb-lit" gradientUnits="userSpaceOnUse" cx="72" cy="80" r="104"><stop offset="0" stop-color="#FFF6DC"/><stop offset=".55" stop-color="#F6D58A"/><stop offset="1" stop-color="#C99A3E"/></radialGradient>' +
+        '<radialGradient id="mb-glow" cx="50%" cy="50%" r="50%"><stop offset=".55" stop-color="#F6D58A" stop-opacity=".24"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>' +
+        '<clipPath id="mb-disc"><circle cx="100" cy="100" r="70"/></clipPath><clipPath id="mb-l"><rect x="0" y="0" width="101.4" height="200"/></clipPath><clipPath id="mb-r"><rect x="100" y="0" width="100" height="200"/></clipPath>' +
+      '</defs>' +
+      '<circle class="mb-glow" cx="100" cy="100" r="99" fill="url(#mb-glow)" style="opacity:' + (empty ? 0 : (0.3 + m.frac * 0.7)).toFixed(2) + '"/>' +
+      '<g class="mb-body"><circle cx="100" cy="100" r="70" fill="#1C1830"/>' +
+      '<circle class="mb-rim" cx="100" cy="100" r="70" fill="none" stroke="#FF9C8E" stroke-width="1" style="opacity:' + (p ? 0.15 + (1 - m.frac) * 0.5 : 0).toFixed(2) + '"/>' +
+      '<g clip-path="url(#mb-disc)">' +
+        '<rect x="29" y="29" width="71.8" height="142" fill="url(#mb-lit)"/>' +
+        '<g clip-path="url(#mb-r)"><ellipse class="mb-lit" cx="100" cy="100" rx="70.5" ry="70.5" fill="url(#mb-lit)" style="transform:scaleX(' + m.lit.toFixed(3) + ')"/></g>' +
+        '<g clip-path="url(#mb-l)"><ellipse class="mb-dark" cx="100" cy="100" rx="70.5" ry="70.5" fill="#1C1830" style="transform:scaleX(' + m.dark.toFixed(3) + ')"/></g>' +
+      '</g>' +
+      '<circle cx="100" cy="100" r="70" fill="none" stroke="#FFFFFF" stroke-width=".6" opacity=".1"/></g>' +
+      '</svg>' +
+      '<p class="mb-head" aria-hidden="true">' + esc(head) + '</p>' +
+      '<div class="mb-nums" aria-hidden="true"><span class="mb-f"><b>' + f + '</b>Choosing the future</span><span class="mb-p"><b>' + p + '</b>Repeating the past</span></div>' +
+    '</div>';
+  }
+  function playMoon(delay) {
+    var box = $('rv-body').querySelector('.moonbal');
+    if (!box || !canMove(box)) { return; }
+    var f = +box.getAttribute('data-f'), p = +box.getAttribute('data-p');
+    if (!f && !p) { return; }
+    var m = moonShape(f, p), lit = box.querySelector('.mb-lit'), dark = box.querySelector('.mb-dark');
+    var D = delay || 0, HOLD = 220, RISE = 900, FULL = 200, BACK = 800, T = HOLD + RISE + FULL + BACK;
+    var o = function (ms) { return ms / T; }, sx = function (k) { return 'scaleX(' + k.toFixed(3) + ')'; };
+    var IN = 'cubic-bezier(.45, 0, 1, 1)', OUT = 'cubic-bezier(0, 0, .3, 1)';
+    var a = HOLD, mid = HOLD + RISE / 2, full = HOLD + RISE, back = full + FULL;
+    // new to full: the dark ellipse narrows away (the lit crescent grows to half), then the lit one widens (half to full)
+    var darkK = [{ offset: 0, transform: sx(1) }, { offset: o(a), transform: sx(1), easing: IN }, { offset: o(mid), transform: sx(0) }];
+    var litK = [{ offset: 0, transform: sx(0) }, { offset: o(mid), transform: sx(0), easing: OUT }, { offset: o(full), transform: sx(1) }, { offset: o(back), transform: sx(1), easing: m.frac >= 0.5 ? OUT : IN }];
+    // then it pulls back to tonight's phase, through the half if it has to
+    if (m.frac >= 0.5) { litK.push({ offset: 1, transform: sx(m.lit) }); darkK.push({ offset: 1, transform: sx(0) }); }
+    else {
+      var cross = back + BACK * 0.5 / (1 - m.frac);
+      litK.push({ offset: o(cross), transform: sx(0) }, { offset: 1, transform: sx(0) });
+      darkK.push({ offset: o(cross), transform: sx(0), easing: OUT }, { offset: 1, transform: sx(m.dark) });
+    }
+    move(lit, litK, { duration: T, delay: D, easing: 'linear', fill: 'backwards' });
+    move(dark, darkK, { duration: T, delay: D, easing: 'linear', fill: 'backwards' });
+    // the whole moon comes forward as it fills and settles back as the light pulls back; its glow follows the light
+    move(box.querySelector('.mb-body'), [{ transform: 'scale(.96)' }, { transform: 'scale(.96)', offset: o(a) }, { transform: 'scale(1.06)', offset: o(full) }, { transform: 'scale(1.06)', offset: o(back) }, { transform: 'scale(1)' }], { duration: T, delay: D, easing: 'ease-in-out', fill: 'backwards' });
+    var g = box.querySelector('.mb-glow'), gEnd = parseFloat(g.style.opacity) || 0;
+    move(g, [{ opacity: 0 }, { opacity: 0, offset: o(a) }, { opacity: 1, offset: o(full) }, { opacity: 1, offset: o(back) }, { opacity: gEnd }], { duration: T, delay: D, easing: 'ease-in-out', fill: 'backwards' });
+    var rim = box.querySelector('.mb-rim'), rEnd = parseFloat(rim.style.opacity) || 0;
+    move(rim, [{ opacity: 0 }, { opacity: 0, offset: o(back) }, { opacity: rEnd }], { duration: T, delay: D, easing: 'ease', fill: 'backwards' });
+    // the words wait for the moon to settle
+    rise(box.querySelector('.mb-head'), D + T - 260, 10);
+    rise(box.querySelector('.mb-nums'), D + T - 160, 8);
+  }
   function nightName(day) {
     var diff = Math.round((startOfDay(new Date()) - startOfDay(day)) / 86400000);
     return (diff === 0 ? 'Today' : diff === 1 ? 'Last night' : WEEKDAYS[day.getDay()]) + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
@@ -2358,9 +2425,10 @@
     if (RV.step === 'pick') {
       var list = dayEntries(day), refl = reflMap(), c = dayCounts(day);
       Object.keys(RV.picked).forEach(function (id) { if (!list.some(function (e) { return e.id === id; })) { delete RV.picked[id]; } });
-      var html = balanceBlock(c.future, c.past);
+      var html = moonBlock(c.future, c.past);
       if (!list.length) {
         body.innerHTML = html + '<div class="empty rv-empty"><p>Nothing written ' + (isToday ? 'today' : 'that day') + ' yet. As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
+        moonPlay = false;
         return;
       }
       html += '<p class="rv-lead">Tap the moments you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
@@ -2372,6 +2440,7 @@
       var n = Object.keys(RV.picked).length;
       html += '<div class="rv-foot"><button type="button" class="pill-btn wide" id="rv-start"' + (n ? '' : ' disabled') + '>' + (n ? 'Reflect on ' + (n === 1 ? 'this one' : n) : 'Pick a few moments') + '</button></div>';
       body.innerHTML = html;
+      if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
       return;
     }
     if (RV.step === 'step') {
@@ -2478,6 +2547,7 @@
     if (!b || RV.step === 'step') { return; }
     if (RV.step === 'done') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; }
     RV.tab = b.getAttribute('data-tab');
+    if (RV.tab === 'tonight') { moonPlay = true; moonDelay = 60; }
     renderReview();
     $('rv-body').scrollTop = 0;
   });
@@ -2769,6 +2839,7 @@
   function show(id) {
     if (id !== current && current === 'review') { leaveReview(); }
     if (id !== 'write') { endThree(true); }
+    if (id === 'review' && id !== current) { moonPlay = true; moonDelay = app.classList.contains('via-orb') ? 760 : 120; }
     current = id;
     Array.prototype.forEach.call(document.querySelectorAll('.page'), function (p) { p.classList.toggle('active', p.id === 'page-' + id); });
     if (RENDER[id]) { dirty[id] = 1; }
