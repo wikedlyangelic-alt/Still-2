@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 23; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 24; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -1234,6 +1234,7 @@
 
   var usedVoice = false;
   function saveWritten(text) {
+    if (listenOpen) { dropRec(); $('w-text').value = ''; }
     stopListening(true);
     var k = wKind, m, table;
     if (k === 'gratitude') { m = addMoment(text, usedVoice ? 'voice' : 'typed'); table = 'moments'; }
@@ -1319,6 +1320,15 @@
     try { rec.start(); listening = true; } catch (err) { listening = false; toast('Could not start the microphone.'); }
     setListenState();
   }
+  // Saving from the voice blob: let go of the recognizer first, so its last results can't write the words back
+  // into the field after they were saved (version 24: they used to reappear, which looked unsaved)
+  function dropRec() {
+    if (!rec) { return; }
+    var r = rec; rec = null;
+    r.onresult = r.onend = r.onerror = null;
+    try { r.abort(); } catch (e) {}
+    listening = false; finalText = ''; interimText = ''; baseText = '';
+  }
   function stopListening(close) {
     if (rec && listening) { try { rec.stop(); } catch (e) {} }
     if (close) { closeListen(); }
@@ -1403,7 +1413,7 @@
       html += '<div class="tl-day" data-node data-label="' + esc(info.label) + '"><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = gOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
-        html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Tap to share, hold to edit" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
+        html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit or share" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1448,7 +1458,7 @@
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         var k = KINDS[m.kind] || KINDS.others;
-        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Tap to share, hold to edit" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
+        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit or share" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1493,7 +1503,7 @@
 
 
   // Hold an entry in Gratitude or Master your Mind to edit it
-  var hold = null, editing = null, editKind = null, editAt = null, holdAt = 0;
+  var hold = null, editing = null, editKind = null, editAt = null;
   function cancelHold() { if (!hold) { return; } clearTimeout(hold.t1); clearTimeout(hold.t2); hold.el.classList.remove('holding'); hold = null; }
   function watchHolds(tlEl, scrollEl) {
     tlEl.addEventListener('pointerdown', function (e) {
@@ -1504,7 +1514,7 @@
       hold.t1 = setTimeout(function () { if (hold) { hold.el.classList.add('holding'); } }, 140);
       hold.t2 = setTimeout(function () {
         if (!hold) { return; }
-        var h = hold; hold = null; holdAt = Date.now();
+        var h = hold; hold = null;
         try { if (navigator.vibrate) { navigator.vibrate(12); } } catch (err) {}
         openEdit(h.el.getAttribute('data-t'), h.el.getAttribute('data-id'), h.el);
         setTimeout(function () { h.el.classList.remove('holding'); }, 250);
@@ -1514,13 +1524,6 @@
     ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { tlEl.addEventListener(n, cancelHold); });
     scrollEl.addEventListener('scroll', cancelHold, { passive: true });
     tlEl.addEventListener('contextmenu', function (e) { if (e.target.closest('.tl-item[data-id]')) { e.preventDefault(); } });
-    // a tap shares it (version 21); a hold that just opened the editor doesn't also count as a tap
-    tlEl.addEventListener('click', function (e) {
-      var el = e.target.closest('.tl-item[data-id]');
-      if (!el || Date.now() - holdAt < 700) { return; }
-      try { if (window.getSelection && String(window.getSelection())) { return; } } catch (err) {}
-      openShare(el.getAttribute('data-t'), el.getAttribute('data-id'));
-    });
     tlEl.addEventListener('keydown', function (e) {
       var el = e.target.closest && e.target.closest('.tl-item[data-id]');
       if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openEdit(el.getAttribute('data-t'), el.getAttribute('data-id'), el); }
@@ -1660,7 +1663,8 @@
   });
 
   /* ---------- Share (version 21) ---------- */
-  // Tap any gratitude or Master your Mind entry to share it (hold still edits it). This is the star-line sticker from
+  // Hold any gratitude or Master your Mind entry and tap the share icon in the bubble to share it (version 24: there is
+  // no tap-to-share; Andrew wants every action behind the hold). This is the star-line sticker from
   // the design canvas "Still: share cards, balance and streak": the star line runs along both edges of the corner you
   // pick, the words sit in that corner, with the day's balance (a switch) and the Still mark with the day number
   // (the Nth day you have logged anything). It is drawn at story size, 1080 × 1920, in the canvas's 360 × 640 units.
@@ -2385,7 +2389,7 @@
     var box = $('rv-body').querySelector('.moonbal');
     if (!box || !canMove(box)) { return; }
     var f = +box.getAttribute('data-f'), p = +box.getAttribute('data-p');
-    if (!f && !p) { return; }
+    // with no gratitude yet (or nothing at all) it runs the whole month: new, full, and back to new
     var frac = moonShape(f, p).frac;
     // the path, in lit-fraction steps: 0 → 1 waxing to full, then 1 → frac waning. One easing over the whole run, fast
     // at first and slowing right down as it reaches tonight's phase.
@@ -2459,7 +2463,7 @@
       var html = moonBlock(c.future, c.past);
       if (!list.length) {
         body.innerHTML = html + '<div class="empty rv-empty"><p>Nothing written ' + (isToday ? 'today' : 'that day') + ' yet. As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
-        moonPlay = false;
+        if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
         return;
       }
       html += '<p class="rv-lead">Tap the moments you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
