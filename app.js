@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 26; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 27; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -1393,6 +1393,35 @@
   var Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   var rec = null, listening = false, listenOpen = false, baseText = '', finalText = '', interimText = '';
   var energy = 0, blobRaf = 0, blobT0 = 0;
+  // A new day (version 27): the first time Still opens on a new day (the day turns at 4 a.m., as in Reflections), dawn
+  // light runs along the writing line, a warm glow rises under it, "A new day" shows for a moment, and Write rises in.
+  // It also plays when Still comes back to the front on a new day. Kept on the phone as `still2-dawn`.
+  var DAWN_KEY = 'still2-dawn';
+  function dawnDue() {
+    var k = dayKey(reviewDay()), last = '';
+    try { last = localStorage.getItem(DAWN_KEY) || ''; } catch (e) {}
+    if (last === k) { return false; }
+    try { localStorage.setItem(DAWN_KEY, k); } catch (e) {}
+    return true;
+  }
+  function playDawn(delay) {
+    var page = $('page-write'), f = page.querySelector('.write-field'), sw = $('w-sweep'), dw = $('w-dawn'), nd = $('w-newday');
+    if (current !== 'write' || navOpen || !canMove(page) || app.classList.contains('listening') || app.classList.contains('cele-on') || document.querySelector('.sheet.open')) { return; }
+    var pr = page.getBoundingClientRect(), fr = f.getBoundingClientRect(), kr = $('w-kinds').getBoundingClientRect();
+    sw.style.left = (fr.left - pr.left).toFixed(0) + 'px'; sw.style.top = (fr.bottom - pr.top - 1.5).toFixed(0) + 'px'; sw.style.width = fr.width.toFixed(0) + 'px';
+    dw.style.top = (fr.bottom - pr.top - 110).toFixed(0) + 'px';
+    nd.style.top = Math.max(8, kr.top - pr.top - 40).toFixed(0) + 'px';
+    move(sw, [{ opacity: 0, transform: 'scaleX(0)' }, { opacity: 1, transform: 'scaleX(.15)', offset: 0.1 }, { opacity: 1, transform: 'scaleX(1)', offset: 0.6 }, { opacity: 0, transform: 'scaleX(1)' }], { duration: 1700, delay: delay + 350, easing: 'cubic-bezier(.3, 0, .3, 1)', fill: 'none' });
+    move(dw, [{ opacity: 0, transform: 'translateY(40px) scale(.7)' }, { opacity: 1, transform: 'none', offset: 0.45 }, { opacity: 0, transform: 'translateY(-10px) scale(1.05)' }], { duration: 2600, delay: delay + 450, easing: 'ease-out', fill: 'none' });
+    move(nd, [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none', offset: 0.2 }, { opacity: 1, transform: 'none', offset: 0.75 }, { opacity: 0, transform: 'translateY(-4px)' }], { duration: 2600, delay: delay + 500, fill: 'none' });
+    rise($('w-kinds'), delay + 650, 10);
+    rise($('w-ask'), delay + 900, 16);
+    move(f, [{ opacity: 0 }, { opacity: 1 }], { duration: 440, delay: delay + 300 });
+    rise(page.querySelector('.write-actions'), delay + 1300, 10);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && current === 'write' && !navOpen && !document.getElementById('boot') && dawnDue()) { playDawn(200); }
+  });
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
   function joinText() { return [baseText, cap(finalText.trim())].filter(Boolean).join(' '); }
   function paintTranscript() {
@@ -1527,7 +1556,7 @@
     var html = '';
     groups.forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'moment');
-      html += '<div class="tl-day" data-node data-label="' + esc(info.label) + '"><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
+      html += '<div class="tl-day" data-node data-day="' + g.key + '" data-label="' + esc(info.label) + '"><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = gOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit or share" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
@@ -1598,7 +1627,7 @@
     groups.forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'entry');
       info.sub = info.sub.replace('entrys', 'entries');
-      html += '<div class="tl-day" data-node data-label=""><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
+      html += '<div class="tl-day" data-node data-day="' + g.key + '" data-label=""><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         var k = KINDS[m.kind] || KINDS.others;
@@ -1813,18 +1842,110 @@
     m.text = text; if (kindChanged) { m.kind = editKind; }
     if (whenChanged) { var nd = new Date(editAt.getTime()); nd.setSeconds(old.getSeconds(), old.getMilliseconds()); m.at = nd.toISOString(); }
     touch(m);
+    var tl = activeTL(), before = tlSnap(tl);
     closeSheet('sheet-edit');
     renderCurrent();
     var moved = whenChanged && dayKey(editAt) !== dayKey(old);
+    if (moved) { landMoved(tl, before, m.id, editAt < old); } else { tlFlip(tl, before); }
     toast(moved ? 'Moved to ' + shortDate(editAt) + '.' : 'Changes saved.', { label: 'Undo', run: function () { restoreEntry(table, snap); toast('Changed back.'); renderCurrent(); } });
   });
   $('edit-delete').addEventListener('click', function () {
     if (!editing) { return; }
-    var table = editing.table, snap = removeEntry(table, editing.id);
+    var table = editing.table, id = editing.id, tl = activeTL(), el = tlItem(tl, id), snap = removeEntry(table, id);
     closeSheet('sheet-edit');
-    renderCurrent();
-    if (snap) { toast(table === 'moments' ? 'Moment deleted.' : 'Entry deleted.', { label: 'Undo', run: function () { restoreEntry(table, snap); toast('Brought back.'); renderCurrent(); } }); }
+    if (el && letGo(el)) { setTimeout(function () { var before = tlSnap(tl); renderCurrent(); tlFlip(tl, before); }, 600); } else { renderCurrent(); }
+    if (snap) {
+      toast(table === 'moments' ? 'Moment deleted.' : 'Entry deleted.', { label: 'Undo', run: function () {
+        restoreEntry(table, snap); toast('Brought back.');
+        var t2 = activeTL(), before = tlSnap(t2);
+        renderCurrent(); bringBack(t2, before, snap.id);
+      } });
+    }
   });
+  /* Lists that change under you (version 27): remember where each star and day sits, re-render, then let each glide from
+     where it was to where it is now (transform only); the line dims for a moment while they move. */
+  function activeTL() { return current === 'gratitude' ? gTL : current === 'mind' ? mTL : null; }
+  function tlItem(tl, id) {
+    if (!tl || !id) { return null; }
+    var all = tl.tl.querySelectorAll('.tl-item[data-id]');
+    for (var i = 0; i < all.length; i++) { if (all[i].getAttribute('data-id') === id) { return all[i]; } }
+    return null;
+  }
+  function tlKey(el) { return el.getAttribute('data-id') ? 'e' + el.getAttribute('data-id') : 'd' + el.getAttribute('data-day'); }
+  function tlSnap(tl) {
+    var snap = {};
+    if (!tl) { return snap; }
+    Array.prototype.forEach.call(tl.tl.querySelectorAll('.tl-item[data-id], .tl-day[data-day]'), function (el) { snap[tlKey(el)] = el.getBoundingClientRect().top; });
+    return snap;
+  }
+  function tlFlip(tl, snap, skip) {
+    if (!tl || !canMove(tl.tl)) { return; }
+    var any = false, H = tl.scroll.clientHeight;
+    Array.prototype.forEach.call(tl.tl.querySelectorAll('.tl-item[data-id], .tl-day[data-day]'), function (el) {
+      var k = tlKey(el);
+      if (k === skip || snap[k] == null) { return; }
+      var dy = snap[k] - el.getBoundingClientRect().top;
+      if (Math.abs(dy) < 0.5 || Math.abs(dy) > H) { return; }
+      any = true;
+      move(el, [{ transform: 'translateY(' + dy.toFixed(1) + 'px)' }, { transform: 'none' }], { duration: 460, fill: 'none' });
+    });
+    if (any && tl.svg) { move(tl.svg, [{ opacity: 0.25 }, { opacity: 1 }], { duration: 520, easing: 'ease', fill: 'none' }); }
+  }
+  // Let it go (version 27, Andrew's pick): a deleted entry's words drift up like dust and its star goes out. The dust
+  // lives on the page, not in the list, so it keeps drifting while the list closes the gap.
+  function letGo(el) {
+    var page = el.closest('.page');
+    if (!page || !canMove(el)) { return false; }
+    var meta = el.querySelector('.tl-meta'), p = el.querySelector('.tl-body p'), dot = el.querySelector('.tl-dot'), body = el.querySelector('.tl-body');
+    var c = (getComputedStyle(el).getPropertyValue('--c') || '').trim() || '#EEC56C';
+    move(meta, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-12px)' }], { duration: 520, fill: 'forwards' });
+    move(p, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-16px)' }], { duration: 620, delay: 20, fill: 'forwards' });
+    move(dot, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1.6)', offset: 0.25 }, { opacity: 0, transform: 'scale(.1)' }], { duration: 560, fill: 'forwards' });
+    var br = body.getBoundingClientRect(), pr = page.getBoundingClientRect(), n = Math.max(7, Math.min(16, Math.round(br.width * br.height / 2200)));
+    for (var i = 0; i < n; i++) {
+      var d = document.createElement('span');
+      d.className = 'tl-dust';
+      d.style.left = (br.left - pr.left + Math.random() * br.width).toFixed(0) + 'px';
+      d.style.top = (br.top - pr.top + br.height * (0.2 + Math.random() * 0.7)).toFixed(0) + 'px';
+      d.style.background = c; d.style.boxShadow = '0 0 6px ' + c;
+      page.appendChild(d);
+      var a = move(d, [{ opacity: 0, transform: 'none' }, { opacity: 0.9, transform: 'translate(0,-4px)', offset: 0.15 }, { opacity: 0, transform: 'translate(' + ((Math.random() * 2 - 1) * 26).toFixed(0) + 'px,' + (-(30 + Math.random() * 44)).toFixed(0) + 'px) scale(.4)' }], { duration: 900 + Math.random() * 350, delay: 40 + i * 32, easing: 'cubic-bezier(.2, 0, .3, 1)', fill: 'both' });
+      if (a) { a.onfinish = a.oncancel = (function (x) { return function () { x.remove(); }; })(d); } else { d.remove(); }
+    }
+    return true;
+  }
+  // Undo brings it back: the list opens a gap, the words settle back in and the star relights
+  function bringBack(tl, before, id) {
+    if (!tl) { return; }
+    tlFlip(tl, before, 'e' + id);
+    var el = tlItem(tl, id);
+    if (!el || !canMove(el)) { return; }
+    move(el.querySelector('.tl-meta'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 460, delay: 240 });
+    move(el.querySelector('.tl-body p'), [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 500, delay: 280 });
+    move(el.querySelector('.tl-dot'), [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(2.2)', offset: 0.4 }, { opacity: 1, transform: 'scale(1)' }], { duration: 600, delay: 320 });
+  }
+  // Moved to its day (version 27): after a date change the entry lifts out and glides along the line to its new day, and
+  // its star flashes as it lands. If the new spot is off screen, the list first scrolls to it and the entry comes in
+  // from the side of the list it came from.
+  function landMoved(tl, before, id, older) {
+    if (!tl) { return; }
+    var el = tlItem(tl, id);
+    if (!el) { tlFlip(tl, before); return; }
+    var sr = tl.scroll.getBoundingClientRect(), r = el.getBoundingClientRect(), scrolled = false;
+    if (r.top < sr.top + 60 || r.bottom > sr.bottom - 140) {
+      tl.scroll.scrollTop += r.top - sr.top - sr.height * 0.38;
+      tl.update(); scrolled = true;
+    }
+    if (!scrolled) { tlFlip(tl, before, 'e' + id); }
+    if (!canMove(el)) { return; }
+    var now = el.getBoundingClientRect().top, H = sr.height, dy = !scrolled && before['e' + id] != null ? before['e' + id] - now : (older ? -1 : 1) * H * 0.5;
+    var far = scrolled || Math.abs(dy) > H * 0.75;
+    if (Math.abs(dy) > H * 0.75) { dy = (dy < 0 ? -1 : 1) * H * 0.75; }
+    move(el, [{ transform: 'translateY(' + dy.toFixed(0) + 'px)', opacity: far ? 0 : 1 }, { transform: 'translate(10px,' + dy.toFixed(0) + 'px) scale(1.04)', opacity: 1, offset: 0.18 }, { transform: 'translate(10px,0) scale(1.04)', opacity: 1, offset: 0.8 }, { transform: 'none', opacity: 1 }], { duration: 1000, delay: 120, easing: 'cubic-bezier(.45, 0, .25, 1)' });
+    var dot = el.querySelector('.tl-dot');
+    move(dot, [{ transform: 'scale(1)' }, { transform: 'scale(1)', offset: 0.8 }, { transform: 'scale(2.4)', offset: 0.9 }, { transform: 'scale(1)' }], { duration: 1300, delay: 120, fill: 'none' });
+    move(dot, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.5)', offset: 0.35 }, { opacity: 0, transform: 'scale(2.4)' }], { duration: 760, delay: 1000, pseudoElement: '::after', fill: 'none' });
+  }
 
   /* ---------- Share (version 21) ---------- */
   // Hold any gratitude or Master your Mind entry and tap the share icon in the bubble to share it (version 24: there is
@@ -2886,20 +3007,58 @@
   }
   function rvTrim() { var n = 0; for (var i = layers.length - 1; i >= 0 && layers[i].rv; i--) { n++; } popLayers(n); }
   function reviewNext(save) {
+    if (RV.moving) { return; }
     var e = RV.queue[RV.i], t = $('rv-text');
     var text = t ? String(t.value || '').trim() : '';
     if (save && text) { saveReflection(e, text); RV.saved[e.id] = true; }
     delete RV.drafts[e.id];
     var was = RV.i;
     RV.i++;
-    if (RV.i >= RV.queue.length) { RV.step = 'done'; RV.review = closeDay(RV.day); RV.fold = true; rvTrim(); }
-    else { rvStep(function () { keepDraft(); RV.step = 'step'; RV.i = was; renderReview(); $('rv-body').scrollTop = 0; }); }
-    renderReview();
-    $('rv-body').scrollTop = 0;
-    var nt = $('rv-text'); if (nt && !reduceMotion) { setTimeout(function () { try { nt.focus({ preventScroll: true }); } catch (err) {} }, 60); }
+    var last = RV.i >= RV.queue.length;
+    if (last) { RV.step = 'done'; RV.review = closeDay(RV.day); RV.fold = true; rvTrim(); }
+    else { rvStep(function () { RV.moving = false; keepDraft(); RV.step = 'step'; RV.i = was; renderReview(); $('rv-body').scrollTop = 0; }); }
+    var next = function (slide) {
+      RV.moving = false;
+      renderReview();
+      $('rv-body').scrollTop = 0;
+      if (slide) { slideStep(was, slide === 2); }
+      var nt = $('rv-text'); if (nt && !reduceMotion) { setTimeout(function () { try { nt.focus({ preventScroll: true }); } catch (err) {} }, 60); }
+    };
+    // Answer becomes a dot (version 27): the answer gathers into a spark that drops into its progress dot, then the next
+    // moment slides in from the right. The question you left steps out to the left.
+    var sent = !last && answerToDot(t, was, save && text, e);
+    if (sent) { RV.moving = true; setTimeout(function () { if (RV.moving && current === 'review' && RV.step === 'step') { next(sent); } }, 430); }
+    else { next(0); }
+  }
+  // returns 2 when a spark flies (there was an answer), 1 for a plain slide, 0 when nothing moves
+  function answerToDot(t, i, answered, e) {
+    var body = $('rv-body'), page = $('page-review'), st = body.querySelector('.rv-step'), dot = st && st.querySelectorAll('.rv-dots i')[i];
+    if (!t || !st || !canMove(st)) { return 0; }
+    t.id = 'rv-text-old';
+    Array.prototype.forEach.call(st.children, function (el, j) { if (j) { move(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-56px)' }], { duration: 340, delay: answered ? 160 + (j - 1) * 30 : (j - 1) * 30, fill: 'forwards' }); } });
+    if (!answered || !dot) { return 1; }
+    var c = (KINDS[e.kind] || KINDS.gratitude).color, pr = page.getBoundingClientRect(), tr = t.getBoundingClientRect(), dr = dot.getBoundingClientRect();
+    var x0 = tr.left - pr.left + Math.min(tr.width, 160) / 2 - 6, y0 = tr.top - pr.top + 16, x1 = dr.left - pr.left + dr.width / 2 - 6, y1 = dr.top - pr.top + dr.height / 2 - 6;
+    move(t, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.3)' }], { duration: 320, easing: 'cubic-bezier(.5, 0, .75, 0)', fill: 'forwards' });
+    var sp = document.createElement('span');
+    sp.className = 'rv-spark2';
+    sp.style.background = hexMix(c, '#FFFFFF', 0.7); sp.style.boxShadow = '0 0 14px 6px ' + rgba(c, 0.55);
+    page.appendChild(sp);
+    var a = move(sp, [{ opacity: 0, transform: 'translate(' + x0.toFixed(0) + 'px,' + y0.toFixed(0) + 'px) scale(.4)' }, { opacity: 1, transform: 'translate(' + x0.toFixed(0) + 'px,' + y0.toFixed(0) + 'px) scale(1.3)', offset: 0.2 }, { opacity: 1, transform: 'translate(' + ((x0 + x1) / 2 + 40).toFixed(0) + 'px,' + ((y0 + y1) / 2 - 20).toFixed(0) + 'px) scale(1)', offset: 0.65 }, { opacity: 0, transform: 'translate(' + x1.toFixed(0) + 'px,' + y1.toFixed(0) + 'px) scale(.5)' }], { duration: 640, delay: 80, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'both' });
+    if (a) { a.onfinish = a.oncancel = function () { sp.remove(); }; } else { sp.remove(); }
+    return 2;
+  }
+  function slideStep(i, landed) {
+    var st = $('rv-body').querySelector('.rv-step');
+    if (!st) { return; }
+    Array.prototype.forEach.call(st.children, function (el, j) { if (j) { move(el, [{ opacity: 0, transform: 'translateX(56px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: (j - 1) * 40 }); } });
+    var d = st.querySelectorAll('.rv-dots i');
+    if (landed && d[i]) { move(d[i], [{ transform: 'scale(.2)' }, { transform: 'scale(1.9)', offset: 0.5 }, { transform: 'none' }], { duration: 420, delay: 260, fill: 'none' }); }
+    if (d[i + 1]) { move(d[i + 1], [{ opacity: 0.3, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 420 }); }
   }
   // Leaving the screen keeps a review in progress; a finished one starts fresh next time
   function leaveReview() {
+    RV.moving = false;
     keepDraft();
     if (RV.step === 'done') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; }
   }
@@ -3046,6 +3205,7 @@
     // In the evening, a nudge to close the day (once there is something to reflect on)
     var rd = reviewDay();
     $('nav-close').hidden = !(closeWindow() && !reviewFor(dayKey(rd)) && dayEntries(rd).length);
+    $('nav-close-glow').hidden = $('nav-close').hidden;
   }
   // When the "Close today in Reflections" button shows (version 25, a setting): from the chosen time (6:00 PM unless
   // changed, kept on this phone as `still2-close-at`) until 4 AM, when the day turns over for Reflections.
@@ -3322,10 +3482,34 @@
     $('nav-settings').tabIndex = 0; $('nav-close').tabIndex = 0;
     paintStreak();
     playWeek();
+    playNudge();
     paintOrbLabels();
     if (!fromBack) { pushLayer(navBack); }
     light();
     sunRace();
+    maybeShoot();
+  }
+  // The evening nudge (version 27): from the close-the-day time, the close-today button rises like a moonrise, its moon
+  // turns in, and a warm glow breathes under it while the eclipse is open (the breathing is CSS, .close-glow).
+  function playNudge() {
+    var c = $('nav-close'), g = $('nav-close-glow');
+    g.hidden = c.hidden;
+    if (c.hidden || !canMove(c)) { return; }
+    move(c, [{ opacity: 0, transform: 'translate(-50%,34px)' }, { opacity: 1, transform: 'translate(-50%,0)' }], { duration: 760, delay: 900, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    move(c.querySelector('.msr'), [{ transform: 'rotate(-60deg) scale(.6)' }, { transform: 'rotate(8deg) scale(1.15)', offset: 0.6 }, { transform: 'none' }], { duration: 900, delay: 1050 });
+    move(g, [{ opacity: 0, transform: 'translateY(30px) scale(.6)' }, { opacity: 0.85, transform: 'none' }], { duration: 900, delay: 900, easing: 'ease-out' });
+  }
+  // A shooting star (version 27): about one open in five, a shooting star streaks across the sky behind the moons
+  var SHOOT_ODDS = 0.2;
+  function maybeShoot() {
+    var s = $('nav-shoot');
+    if (!canMove(s) || Math.random() >= SHOOT_ODDS) { return; }
+    var W = app.clientWidth, H = app.clientHeight, fromLeft = Math.random() < 0.5;
+    var x0 = W * (fromLeft ? 0.06 + Math.random() * 0.22 : 0.72 + Math.random() * 0.22), y0 = H * (0.17 + Math.random() * 0.12);
+    var ang = 16 + Math.random() * 16, dist = 220 + Math.random() * 120, rad = ang * Math.PI / 180;
+    var dx = Math.cos(rad) * dist * (fromLeft ? 1 : -1), dy = Math.sin(rad) * dist, rot = fromLeft ? ang : 180 - ang;
+    var at = function (k, sc) { return 'translate(' + (x0 + dx * k - 120).toFixed(0) + 'px,' + (y0 + dy * k).toFixed(0) + 'px) rotate(' + rot.toFixed(1) + 'deg) scaleX(' + sc + ')'; };
+    move(s, [{ opacity: 0, transform: at(0, 0.2) }, { opacity: 1, transform: at(0.35, 1), offset: 0.35 }, { opacity: 0.9, transform: at(0.8, 0.9), offset: 0.8 }, { opacity: 0, transform: at(1, 0.3) }], { duration: 950, delay: 1300 + Math.random() * 1800, easing: 'cubic-bezier(.3, 0, .6, 1)', fill: 'none' });
   }
   // Opening the eclipse (version 26): the streak's number rises and the week's seven stars light left to right,
   // today's last (with its ring once the day is closed).
@@ -3507,6 +3691,7 @@
     setTimeout(function () {
       boot.classList.add('done');
       setTimeout(function () { if (boot.parentNode) { boot.parentNode.removeChild(boot); } }, 420);
+      if (dawnDue()) { playDawn(120); }
     }, Math.max(0, BOOT_MIN - since));
   })();
   window.Still2 = { version: VERSION, data: function () { return JSON.parse(JSON.stringify(DB)); }, sync: syncNow, show: go, layers: function () { return layers.length; } };
