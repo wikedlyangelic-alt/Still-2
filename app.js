@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 30; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 31; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -31,6 +31,15 @@
   var WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+  // The day turns over at 4 a.m. everywhere (version 31; before, only Reflections did this, so a moment written at half past
+  // midnight belonged to one day in Reflections and to the next one everywhere else). dayOf: the day a moment belongs to.
+  var TURN = 4;
+  function dayOf(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getHours() < TURN ? 1 : 0)); }
+  function todayStart() { return dayOf(new Date()); }
+  function keyOf(at) { return dayKey(dayOf(new Date(at))); }
+  function todayKey() { return dayKey(todayStart()); }
+  // a time can end in a full stop already ("9:00 p.m." in Canadian English), so never add a second one
+  function stop(t) { return /\.$/.test(t) ? t : t + '.'; }
   function timeLabel(d) { try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
   // small numbers read as words: "Seven so far today", "three moments"
   var ONES = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
@@ -41,7 +50,7 @@
   function listOf(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function plural(n, one) { return n + ' ' + (n === 1 ? one : one + 's'); }
   function dayInfo(d, count, noun) {
-    var today = startOfDay(new Date());
+    var today = todayStart();
     var diff = Math.round((today - startOfDay(d)) / 86400000);
     var md = MONTHS[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() !== today.getFullYear() ? ', ' + d.getFullYear() : '');
     // the medallion carries the day's number, so the heading says only which day it was and the line under it the count;
@@ -58,8 +67,11 @@
     t.classList.toggle('actionable', !!action);
     t.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { t.classList.remove('show'); t.classList.remove('actionable'); toastAct = null; }, action ? 6000 : 2600);
+    toastTimer = setTimeout(hideToast, action ? 6000 : 2600);
   }
+  // while a celebration has the screen the note is out of sight (app.css), so its time starts again afterwards
+  var holdToast = false;
+  function hideToast() { if (holdToast) { return; } var t = $('toast'); t.classList.remove('show'); t.classList.remove('actionable'); toastAct = null; }
   document.getElementById('toast').addEventListener('click', function (e) {
     if (!e.target.closest('.toast-act') || !toastAct) { return; }
     var run = toastAct; toastAct = null; run();
@@ -88,9 +100,10 @@
   var LOCAL = false;
   try { LOCAL = localStorage.getItem(LOCAL_KEY) === '1'; } catch (e) {}
   var DB = loadReal();
+  var NO_ROOM = 'This phone is out of space, so that wasn’t saved. Your words are still here.', MAX_TEXT = 4000, TOO_LONG = 'That’s too long for one moment. Split it in two and save each part.';
   function persist() {
-    try { localStorage.setItem(DEMO ? DEMO_KEY : KEY, JSON.stringify(DB)); }
-    catch (e) { toast('Could not save on this phone. Is storage full?'); }
+    try { localStorage.setItem(DEMO ? DEMO_KEY : KEY, JSON.stringify(DB)); return true; }
+    catch (e) { toast(NO_ROOM); return false; }
   }
   if (!DB.importedV1) {
     // Bring over anything the first Still app has on this phone that has not been backed up yet.
@@ -128,21 +141,23 @@
   function addMoment(text, source) {
     var now = new Date().toISOString();
     var m = { id: uid(), text: text, at: now, updated_at: now, source: source === 'voice' ? 'voice' : 'typed', synced: false };
-    DB.moments.unshift(m);
-    persist(); keepStorage(); dirtyAll(); syncSoon(400);
+    DB.moments.unshift(m); freshenDay(m.at);
+    if (!persist()) { DB.moments.shift(); return null; }
+    keepStorage(); dirtyAll(); syncSoon(400);
     return m;
   }
   function addMind(kind, text) {
     var now = new Date().toISOString();
     var m = { id: uid(), kind: kind, text: text, at: now, updated_at: now, synced: false };
-    DB.mind.unshift(m);
-    persist(); keepStorage(); dirtyAll(); syncSoon(400);
+    DB.mind.unshift(m); freshenDay(m.at);
+    if (!persist()) { DB.mind.shift(); return null; }
+    keepStorage(); dirtyAll(); syncSoon(400);
     return m;
   }
   // Entries are always looked up by id: a sync can swap the object for a fresh copy.
   function listFor(table) { return table === 'moments' ? DB.moments : table === 'reflections' ? DB.reflections : table === 'reviews' ? DB.reviews : DB.mind; }
   function findEntry(table, id) { var l = listFor(table); for (var i = 0; i < l.length; i++) { if (l[i].id === id) { return l[i]; } } return null; }
-  function touch(m) { m.updated_at = new Date().toISOString(); m.synced = false; persist(); dirtyAll(); syncSoon(400); }
+  function touch(m) { m.updated_at = new Date().toISOString(); m.synced = false; delete m.stuck; if (m.kind || m.source) { freshenDay(m.at); } var ok = persist(); dirtyAll(); syncSoon(400); return ok; }
   // Removing marks the entry, so the removal backs up like any other change.
   function removeEntry(table, id) {
     var m = findEntry(table, id);
@@ -230,30 +245,42 @@
     }
     if (!row.deleted_at) { list.push(T.fromRow(row)); }
   }
-  function pull(table, userId, depth) {
-    var cur = (readCursors()[table] || {})[userId] || '1970-01-01T00:00:00Z';
-    return sb.from(table).select(TABLES[table].cols).gte('server_updated_at', cur).order('server_updated_at', { ascending: true }).limit(1000)
-      .then(function (res) {
-        if (res.error) { throw res.error; }
-        var rows = res.data || [];
-        rows.forEach(function (r) { mergeRow(table, r); });
-        if (rows.length) {
-          var last = rows[rows.length - 1].server_updated_at;
-          writeCursor(table, userId, last);
-          if (rows.length === 1000 && last !== cur && (depth || 0) < 20) { return pull(table, userId, (depth || 0) + 1); }
-        }
-      });
+  // Pull in pages of 1,000, in a fixed order, until a page comes back short. (Version 31: it used to move on by time alone, so
+  // more than 1,000 rows saved in the same instant, like a restored copy, stopped at the first 1,000 and said all was well.)
+  function pull(table, userId) {
+    var cur = (readCursors()[table] || {})[userId] || '1970-01-01T00:00:00Z', from = 0, last = null, PAGE = 1000;
+    var next = function () {
+      return sb.from(table).select(TABLES[table].cols).gte('server_updated_at', cur).order('server_updated_at', { ascending: true }).order('id', { ascending: true }).range(from, from + PAGE - 1)
+        .then(function (res) {
+          if (res.error) { throw res.error; }
+          var rows = res.data || [];
+          rows.forEach(function (r) { mergeRow(table, r); });
+          if (rows.length) { last = rows[rows.length - 1].server_updated_at; }
+          if (rows.length === PAGE && from < 200000) { from += PAGE; return next(); }
+          if (last) { writeCursor(table, userId, last); }
+        });
+    };
+    return next();
   }
-  function push(table) {
-    var T = TABLES[table];
-    var pending = T.list().filter(function (m) { return m.synced === false; });
-    if (!pending.length) { return Promise.resolve(); }
-    var stamps = pending.map(function (m) { return m.updated_at; });
-    return sb.from(table).upsert(pending.map(T.toRow), { onConflict: 'id' }).then(function (res) {
-      if (res.error) { throw res.error; }
-      pending.forEach(function (m, i) { if (m.updated_at === stamps[i]) { m.synced = true; } });
+  // A row the server will never take (a rule it breaks, or it belongs to someone else) is set aside as `stuck`, so it can't hold
+  // up everything else. Editing it clears that and it is tried again. Settings says when something is stuck.
+  function refused(err) { return /^(23\d{3}|22\d{3}|42501)$/.test(String(err && err.code || '')); }
+  function sendRows(table, rows) {
+    var T = TABLES[table], stamps = rows.map(function (m) { return m.updated_at; });
+    return sb.from(table).upsert(rows.map(T.toRow), { onConflict: 'id' }).then(function (res) {
+      if (!res.error) { rows.forEach(function (m, i) { if (m.updated_at === stamps[i]) { m.synced = true; } }); return; }
+      if (!refused(res.error)) { throw res.error; }
+      if (rows.length === 1) { rows[0].stuck = true; return; }
+      var half = Math.ceil(rows.length / 2);
+      return sendRows(table, rows.slice(0, half)).then(function () { return sendRows(table, rows.slice(half)); });
     });
   }
+  function push(table) {
+    var pending = TABLES[table].list().filter(function (m) { return m.synced === false && !m.stuck; }), chain = Promise.resolve();
+    for (var i = 0; i < pending.length; i += 500) { (function (part) { chain = chain.then(function () { return sendRows(table, part); }); })(pending.slice(i, i + 500)); }
+    return chain;
+  }
+  function stuckCount() { return allRows().filter(function (m) { return m.stuck && !m.deleted_at; }).length; }
   function setSync(state, msg) { SYNC.state = state; if (msg !== undefined) { SYNC.msg = msg; } paintCloud(); paintAccount(); }
   function syncNow() {
     if (DEMO || LOCAL || !sb || !SYNC.user) { return Promise.resolve(false); }
@@ -291,8 +318,30 @@
     clearTimeout(syncTimer);
     syncTimer = setTimeout(syncNow, delay || 600);
   }
+  // The journal on this phone belongs to the account that first signed in with it (version 31). If someone else signs in, it is put
+  // away under its owner's id and theirs is opened, so two people's words can never mix or reach the wrong account.
+  function claimJournal(id) {
+    if (DEMO || !id || DB.owner === id) { return true; }
+    if (!DB.owner) { DB.owner = id; persist(); return true; }
+    var was = DB.owner, theirs = null;
+    try {
+      localStorage.setItem(KEY + ':' + was, JSON.stringify(DB));
+      theirs = JSON.parse(localStorage.getItem(KEY + ':' + id) || 'null');
+      localStorage.removeItem(KEY + ':' + id);
+    } catch (e) { return false; }
+    if (!theirs || !Array.isArray(theirs.moments)) {
+      theirs = { v: 1, moments: [], mind: [], reflections: [], reviews: [], importedV1: true };
+      var c = readCursors(); Object.keys(c).forEach(function (t) { delete c[t][id]; });
+      try { localStorage.setItem(CURSORS, JSON.stringify(c)); } catch (e) {}
+    }
+    theirs.owner = id; DB = theirs; persist(); afStamp(was);
+    $('w-text').value = ''; mindDraft = ''; saveDraft(); clearRV(); fitWrite();
+    dirtyAll(); renderCurrent();
+    return true;
+  }
   function setUser(u) {
     var was = SYNC.user ? SYNC.user.id : null;
+    if (u && !claimJournal(u.id)) { toast('There’s no room on this phone to open another journal.'); sb.auth.signOut(); u = null; }
     SYNC.user = u || null;
     if (was !== (SYNC.user ? SYNC.user.id : null)) { setTimeout(remUserChanged, 0); }
     if (!SYNC.user) { SYNC.state = 'off'; paintCloud(); paintAccount(); return; }
@@ -323,7 +372,8 @@
     if (!SYNC.user) { return ['On this phone only.', 'Sign in to keep a copy safe.']; }
     if (SYNC.state === 'busy' && !SYNC.last) { return ['Backing up.', 'This takes a moment the first time.']; }
     if (SYNC.state === 'error') { return ['Not backed up yet.', 'It’s safe on this phone, and Still will try again.']; }
-    return SYNC.last ? ['All backed up.', 'Saved to your account ' + clockAt(SYNC.last) + '.'] : ['Not backed up yet.', 'It’s safe on this phone.'];
+    if (stuckCount()) { return ['Almost all backed up.', (stuckCount() === 1 ? 'One entry' : capital(words(stuckCount())) + ' entries') + ' couldn’t be copied to your account.']; }
+    return SYNC.last ? ['All backed up.', stop('Saved to your account ' + clockAt(SYNC.last))] : ['Not backed up yet.', 'It’s safe on this phone.'];
   }
   function paintCloud() {
     if (!$('s-say')) { return; }
@@ -460,7 +510,7 @@
     } else {
       DEMO = false;
       try { localStorage.removeItem(DEMO_FLAG); localStorage.removeItem(DEMO_KEY); } catch (e) {}
-      DB = loadReal();
+      DB = loadReal(); if (SYNC.user) { claimJournal(SYNC.user.id); }
     }
     if (!on) { afDo('readwrite', function (st) { AF.list.filter(function (x) { return x.demo; }).forEach(function (x) { st.delete(x.id); }); }).catch(function () {}); AF.list = AF.list.filter(function (x) { return !x.demo; }); }
     dirtyAll(); renderCurrent(); paintAccount();
@@ -577,7 +627,7 @@
     var t = pad(d.getHours()) + ':' + pad(d.getMinutes()), hit = slotsOf(row).filter(function (s) { return s.on && s.at === t; })[0];
     var diff = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400000);
     var when = diff === 0 ? (d.getHours() >= 17 ? 'tonight' : 'today') : diff === 1 ? 'tomorrow' : 'on ' + WEEKDAYS[d.getDay()];
-    return ['Next one at ' + timeLabel(d).replace(/\s*[AP]M$/i, '') + '.', capital(hit && CHECKIN_INFO[hit.id] ? 'the ' + CHECKIN_INFO[hit.id].name.toLowerCase() : 'a nudge to write') + ', ' + when + '.'];
+    return ['Next one at ' + timeLabel(d).replace(/\s*[AP]\.?M\.?$/i, '') + '.', capital(hit && CHECKIN_INFO[hit.id] ? 'the ' + CHECKIN_INFO[hit.id].name.toLowerCase() : 'a nudge to write') + ', ' + when + '.'];
   }
   // the short form for the Settings row: "Next at 9:00 PM"
   function nextShort(row) {
@@ -739,7 +789,7 @@
       var now = curSlots(), at = '';
       now.forEach(function (x) { if (x.id === id) { x.on = true; at = x.at; } });
       REM.busy = '';
-      return setSlots(now).then(function () { toast((CHECKIN_INFO[id] ? name : 'The nudge') + ' is on, every day at ' + remTimeLabel(at) + '.'); });
+      return setSlots(now).then(function () { toast((CHECKIN_INFO[id] ? name : 'The nudge') + stop(' is on, every day at ' + remTimeLabel(at))); });
     }).catch(function (err) {
       REM.busy = ''; remPainted = '';
       REM.msg = err && err.still === 'denied' ? BLOCKED_HELP : err && err.still ? 'Still needs your permission to send notifications. Tap the switch again and choose Allow.' : errText(err);
@@ -880,7 +930,7 @@
     try { if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); } } catch (e) {}
     if (!fromBack) { popLayer(); }
     if (id === 'sheet-plus') { plusClosed(); }
-    if (id === 'sheet-edit') { Array.prototype.forEach.call(document.querySelectorAll('.edit-src'), function (el) { el.classList.remove('edit-src'); }); }
+    if (id === 'sheet-edit') { keepEdit(); Array.prototype.forEach.call(document.querySelectorAll('.edit-src'), function (el) { el.classList.remove('edit-src'); }); }
   }
   Array.prototype.forEach.call(document.querySelectorAll('.sheet [data-close]'), function (el) {
     el.addEventListener('click', function () { closeSheet(el.closest('.sheet').id); });
@@ -962,17 +1012,22 @@
   document.addEventListener('animationend', function (e) { if (e.animationName === 'rimLap') { e.target.classList.remove('lap'); } });
 
   /* ---------- the star line with travelling light ---------- */
-  function Timeline(scrollEl, tlEl, currentEl, onMore) {
+  function Timeline(scrollEl, tlEl, currentEl, onMore, onEarlier) {
     var self = this;
     this.scroll = scrollEl; this.tl = tlEl; this.current = currentEl; this.nodes = []; this.first = 0; this.last = 0; this.ticking = false;
     scrollEl.addEventListener('scroll', function () {
       if (self.ticking) { return; }
       self.ticking = true;
-      requestAnimationFrame(function () { self.ticking = false; self.update(); });
+      requestAnimationFrame(function () {
+        self.ticking = false; self.update();
+        var e = tlEl.querySelector('[data-earlier]');
+        if (e && e.offsetTop < scrollEl.scrollTop + scrollEl.clientHeight * 2.5) { onEarlier(); }
+      });
     }, { passive: true });
     tlEl.addEventListener('click', function (e) {
       var b = e.target.closest('[data-more]');
       if (b) { onMore(b.getAttribute('data-more')); }
+      if (e.target.closest('[data-earlier]')) { onEarlier(); }
     });
     if (window.ResizeObserver) { new ResizeObserver(function () { self.measure(); }).observe(tlEl); }
   }
@@ -1084,13 +1139,18 @@
   function groupByDay(list) {
     var groups = [], map = {};
     list.slice().sort(function (a, b) { return ms(b.at) - ms(a.at); }).forEach(function (m) {
-      var d = new Date(m.at), k = dayKey(d);
+      var d = dayOf(new Date(m.at)), k = dayKey(d);
       if (!map[k]) { map[k] = { key: k, date: d, items: [] }; groups.push(map[k]); }
       map[k].items.push(m);
     });
     return groups;
   }
   var SHOW = 6;
+  // Only the newest days are drawn; more come as you scroll near the end (version 31), so a year of entries opens as fast as a week
+  var DAYS_STEP = 21, daysShown = { gratitude: DAYS_STEP, mind: DAYS_STEP };
+  function earlier(id) { return function () { daysShown[id] += DAYS_STEP; RENDER[id](); }; }
+  function reachDay(at) { var n = Math.round((todayStart() - dayOf(new Date(at))) / 86400000) + 2; if (daysShown[current]) { daysShown[current] = Math.max(daysShown[current], n); } }
+  function earlierHtml(groups, id) { return groups.length > daysShown[id] ? '<button type="button" class="tl-more" data-earlier="1">Show earlier days</button>' : ''; }
 
   /* ---------- pages ---------- */
   var current = 'write';
@@ -1170,7 +1230,7 @@
     return html + '</svg>';
   }
   function paintToday(fresh) {
-    var n = gratitudesOn(dayKey(new Date())), b = $('w-today');
+    var n = gratitudesOn(todayKey()), b = $('w-today');
     b.innerHTML = skySvg(n, 104);
     b.setAttribute('aria-label', (n ? capital(words(n)) + (n === 1 ? ' gratitude' : ' gratitudes') : 'No gratitudes') + ' today. Open Gratitude.');
     if (fresh) { var g = b.querySelectorAll('.sg'); popIn(g[g.length - 1], 200, 2.2); }
@@ -1266,6 +1326,7 @@
   // Show one kind's question on Write (a check-in reminder opens on the question it asked)
   function showQuestion(k, qi) {
     if (KIND_ORDER.indexOf(k) < 0 && k !== 'gratitude') { return; }
+    if (hasWords() && k !== wKind) { setTimeout(function () { toast('Save these words first, then answer your check-in.'); }, 1500); return; }
     if (qi >= 0 && qi < KINDS[k].qs.length) { QI[k] = qi; }
     wKind = k;
     if (current === 'write') { scrollKindTo(WRITE_ORDER.indexOf(k), false); }
@@ -1296,7 +1357,7 @@
   var STREAK_MS = [7, 14, 30, 60, 100, 365];
   var STREAK_LINE = { 7: 'A full week of gratitude.', 14: 'Two full weeks.', 30: 'A whole month of gratitude.', 60: 'Two months, every day.', 100: 'A hundred days of gratitude.', 365: 'A whole year.' };
   function gratMilestone(n) { return [10, 50, 100, 250, 500, 1000].indexOf(n) >= 0 || (n > 1000 && n % 500 === 0); }
-  function gratitudesOn(key) { return live(DB.moments).filter(function (m) { return dayKey(new Date(m.at)) === key; }).length; }
+  function gratitudesOn(key) { return live(DB.moments).filter(function (m) { return keyOf(m.at) === key; }).length; }
   function mark(name, value) {
     var k = name + (DEMO ? '-demo' : '');
     try { if (localStorage.getItem(k) === value) { return false; } localStorage.setItem(k, value); } catch (e) {}
@@ -1311,8 +1372,8 @@
     return true;
   }
   function celebrateFor(m) {
-    var key = dayKey(new Date());
-    if (current !== 'write' || dayKey(new Date(m.at)) !== key) { return; }
+    var key = todayKey();
+    if (current !== 'write' || keyOf(m.at) !== key) { return; }
     var today = gratitudesOn(key), total = live(DB.moments).length, st = streakInfo();
     if (gratMilestone(total) && markList('still2-gm', total)) { celebrate('grat', total); return; }
     if (today === 1) {
@@ -1361,7 +1422,7 @@
     el.className = 'cele ' + kind;
     el.innerHTML = celeHtml(kind, n);
     el.hidden = false;
-    app.classList.add('cele-on');
+    app.classList.add('cele-on'); holdToast = true;
     try { if (navigator.vibrate) { navigator.vibrate(kind === 'grat' || kind === 'streak' ? [16, 70, 16, 70, 16, 70, 44] : kind === 'alive' ? [12, 60, 30] : [14, 80, 14, 80, 36]); } } catch (e) {}
     var q = function (s) { return el.querySelector(s); }, qa = function (s) { return Array.prototype.slice.call(el.querySelectorAll(s)); };
     var title = q('.c-title'), sub = q('.c-sub');
@@ -1422,7 +1483,7 @@
     clearTimeout(celeTimer);
     var el = $('w-cele');
     if (el.hidden) { return; }
-    app.classList.remove('cele-on');
+    app.classList.remove('cele-on'); if (holdToast) { holdToast = false; if (toastAct) { clearTimeout(toastTimer); toastTimer = setTimeout(hideToast, 4000); } }
     var done = function () { el.hidden = true; el.innerHTML = ''; if (el.getAnimations) { el.getAnimations().forEach(function (a) { a.cancel(); }); } };
     var a = fast === true ? null : move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 420, fill: 'forwards', easing: 'ease' });
     if (a) { a.onfinish = done; } else { done(); }
@@ -1433,9 +1494,11 @@
   function saveWritten(text) {
     if (listenOpen) { dropRec(); $('w-text').value = ''; }
     stopListening(true);
+    if (text.length > MAX_TEXT) { $('w-text').value = text; fitWrite(); saveDraft(); toast(TOO_LONG); return; }
     var k = wKind, m, table;
     if (k === 'gratitude') { m = addMoment(text, usedVoice ? 'voice' : 'typed'); table = 'moments'; }
     else { m = addMind(k, text); table = 'mind_entries'; }
+    if (!m) { $('w-text').value = text; fitWrite(); saveDraft(); toast(NO_ROOM); return; }
     if (k === 'gratitude') { paintToday(true); setTimeout(function () { celebrateFor(m); }, 120); }
     $('w-text').value = ''; usedVoice = false; fitWrite();
     saveDraft(); syncWriteGuard();
@@ -1636,7 +1699,7 @@
 
   // Gratitude
   var gOpen = {};
-  var gTL = new Timeline($('g-scroll'), $('g-tl'), $('g-current'), function (key) { gOpen[key] = true; dirty.gratitude = 1; renderGratitude(); });
+  var gTL = new Timeline($('g-scroll'), $('g-tl'), $('g-current'), function (key) { gOpen[key] = true; dirty.gratitude = 1; renderGratitude(); }, earlier('gratitude'));
   // Opening Gratitude: today's stars light one after another above the line, then the comet runs down it
   function playSky(delay) {
     var g = $('g-sky').querySelectorAll('.sg'), l = $('g-sky').querySelectorAll('.sl');
@@ -1645,7 +1708,7 @@
     rise($('g-say'), delay + 260, 14); rise($('g-current'), delay + 380, 8);
   }
   function renderGratitude() {
-    var groups = groupByDay(live(DB.moments)), today = gratitudesOn(dayKey(new Date()));
+    var groups = groupByDay(live(DB.moments)), today = gratitudesOn(todayKey());
     $('g-sky').innerHTML = skySvg(today, 200);
     $('g-say').textContent = !groups.length ? 'Your sky is empty.' : !today ? 'Nothing yet today.' : today === 3 ? 'Three for today.' : capital(words(today)) + ' so far today.';
     if (!groups.length) {
@@ -1654,7 +1717,7 @@
       return;
     }
     var html = '';
-    groups.forEach(function (g) {
+    groups.slice(0, daysShown.gratitude).forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'moment');
       html += '<div class="tl-day" data-node data-day="' + g.key + '" data-label="' + esc(info.label) + '"><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = gOpen[g.key] ? g.items : g.items.slice(0, SHOW);
@@ -1665,17 +1728,17 @@
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
       }
     });
-    gTL.render(html);
+    gTL.render(html + earlierHtml(groups, 'gratitude'));
   }
 
   // Master your Mind
   var mFilter = 'all', mOpen = {};
-  var mTL = new Timeline($('m-scroll'), $('m-tl'), null, function (key) { mOpen[key] = true; dirty.mind = 1; renderMind(); });
+  var mTL = new Timeline($('m-scroll'), $('m-tl'), null, function (key) { mOpen[key] = true; dirty.mind = 1; renderMind(); }, earlier('mind'));
   // Every kind is a star (version 30) in a row that scrolls sideways, so it can hold as many kinds as there are. A star
   // grows with how often its kind came up in the last seven days. The words under the row say what the week held.
   function weekOf(kind) {
-    var since = startOfDay(new Date()); since.setDate(since.getDate() - 6);
-    return live(DB.mind).filter(function (m) { return new Date(m.at) >= since && (!kind || m.kind === kind); });
+    var since = todayStart(); since.setDate(since.getDate() - 6);
+    return live(DB.mind).filter(function (m) { return dayOf(new Date(m.at)) >= since && (!kind || m.kind === kind); });
   }
   function renderChips() {
     var kinds = ['all'].concat(KIND_ORDER, live(DB.mind).some(function (m) { return m.kind === 'angry'; }) ? ['angry'] : []), n = {};
@@ -1715,7 +1778,7 @@
       return [say, capital(times(n)) + (top.length > 1 ? ' each' : '') + ' in the last seven days.'];
     }
     var K = KINDS[mFilter], seen = {}, days = [];
-    wk.sort(function (a, b) { return ms(b.at) - ms(a.at); }).forEach(function (m) { var i = dayInfo(new Date(m.at), 1, 'x').title; if (!seen[i]) { seen[i] = 1; days.push(days.length && (i === 'Today' || i === 'Yesterday') ? i.toLowerCase() : i); } });
+    wk.sort(function (a, b) { return ms(b.at) - ms(a.at); }).forEach(function (m) { var i = dayInfo(dayOf(new Date(m.at)), 1, 'x').title; if (!seen[i]) { seen[i] = 1; days.push(days.length && (i === 'Today' || i === 'Yesterday') ? i.toLowerCase() : i); } });
     if (wk.length) { return [K.label + ', ' + times(wk.length) + '.', listOf(days) + '.']; }
     var last = all.filter(function (m) { return m.kind === mFilter; }).sort(function (a, b) { return ms(b.at) - ms(a.at); })[0];
     if (!last) { return [mFilter === 'others' ? 'No one yet.' : 'No ' + K.short + ' logged.', '']; }
@@ -1779,7 +1842,7 @@
       return;
     }
     var html = '';
-    groups.forEach(function (g) {
+    groups.slice(0, daysShown.mind).forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'entry');
       html += '<div class="tl-day" data-node data-day="' + g.key + '" data-label=""><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
@@ -1791,9 +1854,10 @@
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
       }
     });
-    mTL.render(html);
+    mTL.render(html + earlierHtml(groups, 'mind'));
   }
-  var mindKind = 'others';
+  var mindKind = 'others', mindDraft = ''; // words typed in the sheet wait here if it is closed before saving
+  $('mind-text').addEventListener('input', function () { mindDraft = $('mind-text').value; });
   function paintKinds() {
     var html = '';
     KIND_ORDER.forEach(function (k) {
@@ -1806,7 +1870,7 @@
   function openMindSheet() {
     mindKind = mFilter !== 'all' ? mFilter : 'others';
     paintKinds();
-    $('mind-text').value = '';
+    $('mind-text').value = mindDraft;
     openSheet('sheet-mind', 'mind-text');
   }
   $('mind-kinds').addEventListener('click', function (e) {
@@ -1817,7 +1881,8 @@
     var text = String($('mind-text').value || '').trim();
     if (!text) { toast('Write a few words about what happened.'); $('mind-text').focus({ preventScroll: true }); return; }
     var m = addMind(mindKind, text);
-    closeSheet('sheet-mind');
+    if (!m) { toast(NO_ROOM); return; }
+    mindDraft = ''; closeSheet('sheet-mind');
     renderMind();
     toast('Saved as ' + KINDS[mindKind].short + '.', { label: 'Undo', run: function () { removeEntry('mind_entries', m.id); toast('Removed.'); renderCurrent(); } });
   });
@@ -1990,24 +2055,33 @@
     var m = findEntry(editing.table, editing.id), text = String($('edit-text').value || '').trim();
     if (!m) { closeSheet('sheet-edit'); return; }
     if (!text) { toast('Write something, or use Delete to remove it.'); return; }
-    var table = editing.table, snap = JSON.parse(JSON.stringify(m));
+    var table = editing.table, was = editing, snap = JSON.parse(JSON.stringify(m));
     var kindChanged = table === 'mind_entries' && editKind && editKind !== m.kind;
     var old = new Date(m.at), whenChanged = editAt && Math.floor(editAt.getTime() / 60000) !== Math.floor(old.getTime() / 60000);
+    editing = null;
     if (text === m.text && !kindChanged && !whenChanged) { closeSheet('sheet-edit'); return; }
     m.text = text; if (kindChanged) { m.kind = editKind; }
     if (whenChanged) { var nd = new Date(editAt.getTime()); nd.setSeconds(old.getSeconds(), old.getMilliseconds()); m.at = nd.toISOString(); }
-    touch(m);
+    if (!touch(m)) { Object.keys(snap).forEach(function (k) { m[k] = snap[k]; }); editing = was; toast(NO_ROOM); return; }
+    if (whenChanged) { freshenDay(snap.at); persist(); reachDay(editAt); }
     var tl = activeTL(), before = tlSnap(tl);
     closeSheet('sheet-edit');
     renderCurrent();
-    var moved = whenChanged && dayKey(editAt) !== dayKey(old);
+    var moved = whenChanged && keyOf(editAt) !== keyOf(old);
     if (moved) { landMoved(tl, before, m.id, editAt < old); } else { tlFlip(tl, before); }
-    toast(moved ? 'Moved to ' + shortDate(editAt) + '.' : 'Changes saved.', { label: 'Undo', run: function () { restoreEntry(table, snap); toast('Changed back.'); renderCurrent(); } });
+    toast(moved ? 'Moved to ' + shortDate(dayOf(editAt)) + '.' : 'Changes saved.', { label: 'Undo', run: function () { restoreEntry(table, snap); toast('Changed back.'); renderCurrent(); } });
   });
+  // Closing the bubble with changed words (a tap outside, or back) used to drop them without a word
+  function keepEdit() {
+    var e = editing; editing = null;
+    var m = e && findEntry(e.table, e.id), t = $('edit-text').value;
+    if (!m || m.deleted_at || t.trim() === m.text || !t.trim()) { return; }
+    setTimeout(function () { toast('Your changes weren’t saved.', { label: 'Keep editing', run: function () { var tl = activeTL(); openEdit(e.table, e.id, tlItem(tl, e.id)); $('edit-text').value = t; fitEditText(); } }); }, 0);
+  }
   $('edit-delete').addEventListener('click', function () {
     if (!editing) { return; }
     var table = editing.table, id = editing.id, tl = activeTL(), el = tlItem(tl, id), snap = removeEntry(table, id);
-    closeSheet('sheet-edit');
+    editing = null; closeSheet('sheet-edit');
     if (el && letGo(el)) { setTimeout(function () { var before = tlSnap(tl); renderCurrent(); tlFlip(tl, before); }, 600); } else { renderCurrent(); }
     if (snap) {
       toast(table === 'moments' ? 'Moment deleted.' : 'Entry deleted.', { label: 'Undo', run: function () {
@@ -2134,13 +2208,13 @@
   function shareEntry() {
     var m = findEntry(SH.table, SH.id);
     if (!m || m.deleted_at) { return null; }
-    var kind = SH.table === 'moments' ? 'gratitude' : (KINDS[m.kind] ? m.kind : 'others'), K = KINDS[kind], d = new Date(m.at), key = dayKey(d);
-    var today = key === dayKey(new Date());
+    var kind = SH.table === 'moments' ? 'gratitude' : (KINDS[m.kind] ? m.kind : 'others'), K = KINDS[kind], d = dayOf(new Date(m.at)), key = dayKey(d);
+    var today = key === todayKey();
     var label = kind === 'gratitude' ? (today ? 'Today I’m grateful for' : 'I was grateful for') :
       kind === 'others' ? (today ? 'Today I thought of others' : 'Thinking of others') : 'Noticing my ' + K.short;
     var c = dayCounts(startOfDay(d)), seen = {};
-    live(DB.moments).forEach(function (x) { seen[dayKey(new Date(x.at))] = 1; });
-    live(DB.mind).forEach(function (x) { seen[dayKey(new Date(x.at))] = 1; });
+    live(DB.moments).forEach(function (x) { seen[keyOf(x.at)] = 1; });
+    live(DB.mind).forEach(function (x) { seen[keyOf(x.at)] = 1; });
     var n = Object.keys(seen).filter(function (k) { return k <= key; }).length;
     var gold = kind === 'gratitude', tag = SH.tags[kind] != null ? SH.tags[kind] : label, own = SH.text != null && SH.text.trim() ? SH.text.trim() : m.text;
     return {
@@ -2484,7 +2558,8 @@
   });
   $('edit-share').addEventListener('click', function () {
     if (!editing) { return; }
-    var t = editing.table, id = editing.id;
+    var t = editing.table, id = editing.id, em = findEntry(t, id);
+    if (em && $('edit-text').value.trim() === em.text) { editing = null; }
     closeSheet('sheet-edit');
     setTimeout(function () { openShare(t, id); }, reduceMotion ? 0 : 200);
   });
@@ -2810,7 +2885,7 @@
   var PV_KEY = 'still2-pattern-view', patView = 'days';
   try { if (localStorage.getItem(PV_KEY) === 'totals') { patView = 'totals'; } } catch (e) {}
   function weekDays() {
-    var out = [], t = startOfDay(new Date());
+    var out = [], t = todayStart();
     for (var i = 6; i >= 0; i--) { var d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - i); out.push({ date: d, key: dayKey(d), c: dayCounts(d), today: !i }); }
     return out;
   }
@@ -2938,7 +3013,7 @@
   function practiceStats() {
     var days = {}, first = null;
     function bump(at, kind) {
-      var d = new Date(at), k = dayKey(d), x = days[k] = days[k] || { f: 0, p: 0, g: 0 };
+      var d = dayOf(new Date(at)), k = dayKey(d), x = days[k] = days[k] || { f: 0, p: 0, g: 0 };
       if (kind === 'gratitude') { x.f++; x.g++; } else if (kind === 'others') { x.f++; } else if (HARD.indexOf(kind) >= 0) { x.p++; }
       if (!first || d < first) { first = d; }
     }
@@ -2949,18 +3024,20 @@
     var st = streakInfo();
     return { logged: keys.length, won: won, three: three, streak: st.count, best: Math.max(st.count, bestStreak(st.has)), first: first, st: st };
   }
+  // The longest streak (version 31): the streak as it would have read at the end of every day you wrote on, and the biggest
+  // of those. The old forward count could spend a rest day differently from the streak, so "your longest" could shrink.
   function bestStreak(has) {
-    var keys = Object.keys(has).sort();
-    if (!keys.length) { return 0; }
-    var d = keyDate(keys[0]), end = dayKey(startOfDay(new Date())), best = 0, run = 0, lastRest = -99, rested = false;
-    for (var i = 0; i < 4000; i++, d.setDate(d.getDate() + 1)) {
-      var k = dayKey(d);
-      if (has[k]) { run++; rested = false; if (run > best) { best = run; } }
-      else if (k === end) { break; }
-      else if (run && !rested && i - lastRest >= 7) { lastRest = i; rested = true; }
-      else { run = 0; rested = false; lastRest = -99; }
-      if (k === end) { break; }
-    }
+    var best = 0;
+    Object.keys(has).forEach(function (k) {
+      var e = keyDate(k), n = 0, last = -99;
+      if (has[dayKey(new Date(e.getFullYear(), e.getMonth(), e.getDate() + 1))]) { return; } // a longer run ends later
+      for (var i = 0; i < 4000; i++) {
+        if (has[dayKey(new Date(e.getFullYear(), e.getMonth(), e.getDate() - i))]) { n++; continue; }
+        if (i - last >= 7) { last = i; continue; }
+        break;
+      }
+      best = Math.max(best, n);
+    });
     return best;
   }
 
@@ -2980,12 +3057,12 @@
     resentful: 'In the future, how would you handle this differently?'
   };
   var RV = { tab: 'tonight', step: 'pick', picked: {}, queue: [], i: 0, day: null, drafts: {}, saved: {}, review: null };
-  function reviewDay() { var d = new Date(); if (d.getHours() < 4) { d.setDate(d.getDate() - 1); } return startOfDay(d); }
+  function reviewDay() { return todayStart(); }
   function keyDate(k) { var p = String(k).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
   function dayEntries(day) {
     var k = dayKey(day), out = [];
-    live(DB.moments).forEach(function (m) { if (dayKey(new Date(m.at)) === k) { out.push({ id: m.id, kind: 'gratitude', text: m.text, at: m.at }); } });
-    live(DB.mind).forEach(function (m) { if (dayKey(new Date(m.at)) === k && KINDS[m.kind]) { out.push({ id: m.id, kind: m.kind, text: m.text, at: m.at }); } });
+    live(DB.moments).forEach(function (m) { if (keyOf(m.at) === k) { out.push({ id: m.id, kind: 'gratitude', text: m.text, at: m.at }); } });
+    live(DB.mind).forEach(function (m) { if (keyOf(m.at) === k && KINDS[m.kind]) { out.push({ id: m.id, kind: m.kind, text: m.text, at: m.at }); } });
     return out.sort(function (a, b) { return ms(a.at) - ms(b.at); });
   }
   // Choosing the future = gratitude + thinking of others. Repeating the past = angry, afraid, selfish, resentful.
@@ -3006,11 +3083,20 @@
   function closeDay(day) {
     var key = dayKey(day), c = dayCounts(day), counts = {}, now = new Date().toISOString(), r = reviewFor(key);
     COUNT_KINDS.forEach(function (k) { counts[k] = c[k]; });
-    if (r) { r.future = c.future; r.past = c.past; r.counts = counts; touch(r); return r; }
+    if (r) { r.future = c.future; r.past = c.past; r.counts = counts; r.at = now; touch(r); return r; }
     r = { id: uid(), day: key, future: c.future, past: c.past, counts: counts, at: now, updated_at: now, synced: false };
     DB.reviews.unshift(r);
     persist(); keepStorage(); dirtyAll(); syncSoon(400);
     return r;
+  }
+  // A moment written, moved or deleted after its night was closed updates that night's numbers, so the Log and Tonight agree
+  function freshenDay(at) {
+    var key = keyOf(at), r = reviewFor(key);
+    if (!r) { return; }
+    var c = dayCounts(keyDate(key)), counts = {};
+    COUNT_KINDS.forEach(function (k) { counts[k] = c[k]; });
+    if (r.future === c.future && r.past === c.past && JSON.stringify(r.counts) === JSON.stringify(counts)) { return; }
+    r.future = c.future; r.past = c.past; r.counts = counts; r.updated_at = new Date().toISOString(); r.synced = false;
   }
   // the newest reflection for each entry
   function reflMap() {
@@ -3041,7 +3127,7 @@
   // from the right) until it reaches tonight's phase, slowing as it gets close (`playMoon`). The edge between light and
   // dark only ever moves right to left.
   // Version 30: it is the one moon the whole app uses (moonHtml), and the dark side is one path redrawn as it moves.
-  var moonPlay = false, moonDelay = 0;
+  var moonPlay = false, moonDelay = 0, moonUntil = 0, moonWait = 0;
   function forPast(f, p) { return capital(f ? words(f) : 'none') + ' for the future, ' + (p ? words(p) : 'none') + ' for the past.'; }
   function moonBlock(f, p, after) {
     var q = share01(f, p), empty = !f && !p;
@@ -3055,6 +3141,7 @@
     // the path, in lit-fraction steps: 0 → 1 waxing to full, then 1 → q waning. One easing over the whole run, fast at
     // first and slowing right down as it reaches tonight's phase. With no gratitude yet it runs the whole month.
     var L = 2 - q, HOLD = 240, MOVE = Math.round(1100 + 520 * L), D = delay || 0, t0 = performance.now() + D + HOLD;
+    moonUntil = t0 + MOVE;
     var draw = function (pos) {
       var wane = pos >= 1, lit = wane ? 2 - pos : pos;
       path.setAttribute('d', moonDark(lit, wane ? 'r' : 'l')); mx.style.setProperty('--mg', moonGlow(lit));
@@ -3073,7 +3160,7 @@
     rise(box.querySelector('.say-sub'), D + T - 300, 8);
   }
   function nightName(day) {
-    var diff = Math.round((startOfDay(new Date()) - startOfDay(day)) / 86400000);
+    var diff = Math.round((todayStart() - startOfDay(day)) / 86400000);
     return (diff === 0 ? 'Today' : diff === 1 ? 'Last night' : WEEKDAYS[day.getDay()]) + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
   }
   function nightShort(day) {
@@ -3081,7 +3168,7 @@
     return diff === 0 ? 'Tonight' : diff === 1 ? 'Last night' : diff < 7 ? WEEKDAYS[day.getDay()] : MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
   }
   function startLabel(n) { return n ? 'Reflect on ' + (n === 1 ? 'this one' : words(n)) : 'Pick a few moments'; }
-  function closedAt(r) { var d = new Date(r.updated_at || r.at); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
+  function closedAt(r) { var d = new Date(r.at || r.updated_at); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
   // Tabs glide (version 26): one star rolls along the line to the tab you pick (transform only), and the page slides in from
   // the side you went: Log from the right, Tonight from the left. Back between them glides too.
   var ulTab = null, rvShownTab = null;
@@ -3108,13 +3195,13 @@
     $('rv-tabs').hidden = RV.step === 'step';
     $('rv-body').classList.toggle('log', RV.tab === 'log');
     if (RV.tab === 'log') { $('rv-spill').style.setProperty('--sp', '#F6D58A'); renderLog(); return; }
-    var day = RV.day, isToday = dayKey(day) === dayKey(new Date()), dayName = isToday ? 'Today' : WEEKDAYS[day.getDay()];
+    var day = RV.day, isToday = dayKey(day) === todayKey(), dayName = isToday ? 'Today' : WEEKDAYS[day.getDay()];
     var body = $('rv-body'), rev = reviewFor(dayKey(day));
     $('rv-spill').style.setProperty('--sp', RV.step === 'step' && RV.queue[RV.i] ? KINDS[RV.queue[RV.i].kind].color : '#F6D58A');
     if (RV.step === 'pick') {
       var list = dayEntries(day), refl = reflMap(), c = dayCounts(day);
       Object.keys(RV.picked).forEach(function (id) { if (!list.some(function (e) { return e.id === id; })) { delete RV.picked[id]; } });
-      var html = moonBlock(c.future, c.past, rev ? ' Closed at ' + closedAt(rev) + '.' : '');
+      var html = moonBlock(c.future, c.past, rev ? stop(' Closed at ' + closedAt(rev)) : '');
       if (!list.length) {
         body.innerHTML = html + '<div class="empty rv-empty"><p>As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
         if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
@@ -3190,7 +3277,7 @@
     for (var i = 6; i >= 0; i--) { var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i); W.push({ date: d, key: dayKey(d), today: !i }); }
     var of = function (x) { return nights[x.key] && nights[x.key].review; };
     var html = '<div class="log-top">' + weekRow(W, function (x) { var r = of(x); return r ? [r.future || 0, r.past || 0] : null; }, 36, 'This week: ' + W.map(function (x) { var r = of(x); return WEEKDAYS[x.date.getDay()] + (r ? ' closed, ' + (r.future || 0) + ' to ' + (r.past || 0) : ' not closed'); }).join('; ')) +
-      '<p class="say">' + capital(closed.length ? words(closed.length) : 'no') + (closed.length === 1 ? ' night closed.' : ' nights closed.') + '</p><p class="say-sub">' + (rev ? 'Tonight’s was closed at ' + esc(closedAt(rev)) + '.' : 'Tonight’s is still open.') + '</p></div><div class="lg">';
+      '<p class="say">' + capital(closed.length ? words(closed.length) : 'no') + (closed.length === 1 ? ' night closed.' : ' nights closed.') + '</p><p class="say-sub">' + (rev ? stop('Tonight’s was closed at ' + esc(closedAt(rev))) : 'Tonight’s is still open.') + '</p></div><div class="lg">';
     keys.forEach(function (k) {
       var n = nights[k], day = keyDate(k), r = n.review, count = n.items.length, open = count && logOpen[k];
       n.items.sort(function (a, b) { return ms(a.at) - ms(b.at); });
@@ -3224,7 +3311,26 @@
     if (b) { Array.prototype.forEach.call(b.children, function (el, i) { rise(el, i * 60, 8); }); }
   });
   function fitReviewText() { var t = $('rv-text'); if (!t) { return; } t.style.height = 'auto'; t.style.height = Math.min(220, Math.max(44, t.scrollHeight)) + 'px'; }
-  function keepDraft() { var t = $('rv-text'), e = RV.queue[RV.i]; if (t && e && RV.step === 'step') { RV.drafts[e.id] = t.value; } }
+  // A review in progress is kept on the phone (version 31), so an answer survives the phone closing Still in the background
+  var RV_KEY = 'still2-rv';
+  function saveRV() {
+    try {
+      if (RV.step === 'done' || RV.step !== 'step' && !Object.keys(RV.picked).length) { localStorage.removeItem(RV_KEY); return; }
+      localStorage.setItem(RV_KEY, JSON.stringify({ day: dayKey(RV.day || reviewDay()), step: RV.step, i: RV.i, picked: Object.keys(RV.picked), drafts: RV.drafts, saved: Object.keys(RV.saved), owner: DB.owner || null, demo: DEMO }));
+    } catch (e) {}
+  }
+  function clearRV() { RV.step = 'pick'; RV.picked = {}; RV.drafts = {}; RV.saved = {}; RV.queue = []; RV.i = 0; RV.review = null; try { localStorage.removeItem(RV_KEY); } catch (e) {} }
+  function openRV() {
+    var r = null;
+    try { r = JSON.parse(localStorage.getItem(RV_KEY) || 'null'); } catch (e) {}
+    if (!r || r.day !== dayKey(reviewDay()) || !!r.demo !== DEMO || (r.owner || null) !== (DB.owner || null) || !Array.isArray(r.picked)) { return; }
+    RV.day = reviewDay(); RV.drafts = r.drafts || {};
+    r.picked.forEach(function (id) { RV.picked[id] = true; }); (r.saved || []).forEach(function (id) { RV.saved[id] = true; });
+    if (r.step !== 'step') { return; }
+    RV.queue = dayEntries(RV.day).filter(function (x) { return RV.picked[x.id]; });
+    if (RV.queue.length) { RV.i = Math.max(0, Math.min(RV.queue.length - 1, r.i | 0)); RV.step = 'step'; RV.review = reviewFor(r.day); }
+  }
+  function keepDraft() { var t = $('rv-text'), e = RV.queue[RV.i]; if (t && e && RV.step === 'step') { RV.drafts[e.id] = t.value; } saveRV(); }
   // Back inside Reflections (version 25): every pick, step and tab change you tap adds its own back step, so back undoes
   // them one at a time (the last pick first, then the one before; the previous question; Tonight from Log) and only then
   // opens the eclipse. Steps are only ever added inside a tap (Chrome skips the others); finishing a night drops them.
@@ -3243,7 +3349,12 @@
     var was = RV.i;
     RV.i++;
     var last = RV.i >= RV.queue.length;
-    if (last) { RV.step = 'done'; RV.review = closeDay(RV.day); RV.fold = true; rvTrim(); }
+    if (last) {
+      RV.step = 'done'; RV.review = closeDay(RV.day); RV.fold = true; rvTrim();
+      var map = reflMap();
+      Object.keys(RV.saved).forEach(function (id) { var r = map[id]; if (r && r.review_id !== RV.review.id) { r.review_id = RV.review.id; touch(r); } });
+      try { localStorage.removeItem(RV_KEY); } catch (err) {}
+    }
     else { rvStep(function () { RV.moving = false; keepDraft(); RV.step = 'step'; RV.i = was; renderReview(); $('rv-body').scrollTop = 0; }); }
     var next = function (slide) {
       RV.moving = false;
@@ -3252,6 +3363,7 @@
       if (slide) { slideStep(was, slide === 2); }
       var nt = $('rv-text'); if (nt && !reduceMotion) { setTimeout(function () { try { nt.focus({ preventScroll: true }); } catch (err) {} }, 60); }
     };
+    if (!last) { saveRV(); }
     // Answer becomes a dot (version 27): the answer gathers into a spark that drops into its progress dot, then the next
     // moment slides in from the right. The question you left steps out to the left.
     var sent = !last && answerToDot(t, was, save && text, e);
@@ -3329,7 +3441,7 @@
       RV.queue = dayEntries(RV.day).filter(function (x) { return RV.picked[x.id]; });
       if (!RV.queue.length) { return; }
       RV.i = 0; RV.step = 'step'; RV.saved = {};
-      RV.review = closeDay(RV.day);
+      RV.review = reviewFor(dayKey(RV.day)); saveRV(); // the night closes when you finish, not when you start (version 31)
       rvStep(function () { keepDraft(); RV.step = 'pick'; renderReview(); $('rv-body').scrollTop = 0; });
       var begin = function () {
         RV.gathering = false;
@@ -3378,8 +3490,8 @@
   // a second missed day inside those seven ends it. Today counts once it has a gratitude; until then it stands on yesterday.
   function streakInfo() {
     var has = {};
-    live(DB.moments).forEach(function (m) { has[dayKey(new Date(m.at))] = 1; });
-    var today = startOfDay(new Date()), todayLit = !!has[dayKey(today)], count = 0, rests = [], lastRest = -99, oldestLit = -1;
+    live(DB.moments).forEach(function (m) { has[keyOf(m.at)] = 1; });
+    var today = todayStart(), todayLit = !!has[dayKey(today)], count = 0, rests = [], lastRest = -99, oldestLit = -1;
     for (var i = todayLit ? 0 : 1; i < 4000; i++) {
       var k = dayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - i));
       if (has[k]) { count++; oldestLit = i; continue; }
@@ -3438,7 +3550,7 @@
     if (!/^\d\d:\d\d$/.test(v)) { paintCloseAt(); return; }
     try { localStorage.setItem(CLOSE_KEY, v); } catch (e) {}
     paintCloseAt();
-    toast('Close today shows from ' + remTimeLabel(v) + '.');
+    toast(stop('Close today shows from ' + remTimeLabel(v)));
   });
   $('nav-streak').addEventListener('click', function () { if (navOpen) { leaveNavTo('patterns', $('nav-streak')); } });
   $('nav-close').addEventListener('click', function () {
@@ -3503,7 +3615,9 @@
     }, function () { AF.list = []; AF.loaded = true; });
   }
   // demo mode shows its own recordings, never yours
-  function afMine() { return AF.list.filter(function (x) { return !!x.demo === DEMO; }); }
+  function afMine() { return AF.list.filter(function (x) { return !!x.demo === DEMO && (DEMO || !x.owner || x.owner === DB.owner); }); }
+  // when the journal changes hands, recordings made before owners were kept go with the person who made them
+  function afStamp(id) { afLoad().then(function () { AF.list.forEach(function (x) { if (!x.owner && !x.demo) { x.owner = id; afDo('readwrite', function (st) { return st.put(x); }).catch(function () {}); } }); if (current === 'affirm') { afRender(); } }); }
   function afCur() { var l = afMine(); return l.filter(function (x) { return x.id === AF.cur; })[0] || l[0] || null; }
   function afSec(s) { return Math.max(1, Math.round(s)) + ' sec'; }
   function afWhen(at) {
@@ -3607,7 +3721,7 @@
   function afDone(blob) {
     if (!AF.keep) { return; }
     if (AF.taken < 0.6 || !blob.size) { afRender(); toast('That was too short. Tap Record and say your line.'); return; }
-    var now = new Date(), row = { id: uid(), text: 'My line from ' + MONTHS[now.getMonth()] + ' ' + now.getDate(), at: now.toISOString(), dur: AF.taken, peaks: afPeaks(AF.live), blob: blob, demo: DEMO };
+    var now = new Date(), row = { id: uid(), text: 'My line from ' + MONTHS[now.getMonth()] + ' ' + now.getDate(), at: now.toISOString(), dur: AF.taken, peaks: afPeaks(AF.live), blob: blob, demo: DEMO, owner: DB.owner || null };
     afDo('readwrite', function (st) { return st.put(row); }).then(function () {
       AF.list.unshift(row); AF.cur = row.id; keepStorage(); afRender();
       if (current === 'affirm' && !navOpen) { afUnfold(); afEdit(row, true); }
@@ -3709,7 +3823,7 @@
   function allRows() { return DB.moments.concat(DB.mind, DB.reflections, DB.reviews); }
   // Everything here counts as not backed up, and the next sync starts from the beginning.
   function resendAll() {
-    allRows().forEach(function (m) { m.synced = false; });
+    allRows().forEach(function (m) { m.synced = false; delete m.stuck; });
     persist();
     try { localStorage.removeItem(CURSORS); } catch (e) {}
   }
@@ -3844,13 +3958,18 @@
   }
 
   var RENDER = { write: renderWrite, gratitude: renderGratitude, mind: renderMind, patterns: renderPatterns, meditate: paintMed, review: renderReview, settings: paintSettings, affirm: afRender };
+  // A sync that lands while you are typing an answer waits: rebuilding the question took the keyboard and your next words away
+  function busyAnswering() { var a = document.activeElement; return current === 'review' && (RV.step === 'step' && a && a.id === 'rv-text' || RV.moving || RV.gathering); }
   function renderCurrent() {
+    if (busyAnswering()) { return; }
+    if (current === 'review' && performance.now() < moonUntil) { clearTimeout(moonWait); moonWait = setTimeout(renderCurrent, moonUntil - performance.now() + 30); return; }
     if (dirty[current] && RENDER[current]) { dirty[current] = 0; RENDER[current](); }
     else if (current === 'gratitude') { gTL.measure(); }
     else if (current === 'mind') { mTL.measure(); }
   }
   function show(id) {
     if (id !== current && current === 'review') { leaveReview(); }
+    if (id !== current && daysShown[id]) { daysShown[id] = DAYS_STEP; }
     if (id !== current && current === 'affirm') { afLeave(); }
     if (id !== 'write') { endCele(true); }
     if (id === 'review' && id !== current) { moonPlay = true; moonDelay = app.classList.contains('via-orb') ? 760 : 120; }
@@ -4122,6 +4241,7 @@
       if (WRITE_ORDER.indexOf(draft.kind) >= 0 && draft.kind !== 'own') { wKind = draft.kind; }
     }
   } catch (e) {}
+  openRV();
   show('write');
   requestAnimationFrame(frame);
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); fitWrite(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } if (current === 'review') { paintTabs(); } }); }

@@ -759,3 +759,6 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 1ms !important; transition-delay: 0ms !important; }
 }
+
+/* a celebration has the screen to itself; the saved note comes back after it (version 31) */
+#app.cele-on #toast { opacity: 0; pointer-events: none; }
