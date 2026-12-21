@@ -1,8 +1,8 @@
 // Still 2: keeps the app working offline. Your entries live in the phone's storage and in Supabase, not in this cache.
-const CACHE = 'still2-v29';
-const V = '?v=29';
+const CACHE = 'still2-v30';
+const V = '?v=30';
 // The page asks for every script and style with the version on the end, so a phone can never mix old and new files.
-const CORE = ['./', './index.html', './app.css' + V, './app.js' + V, './icons.js' + V, './eclipse.js' + V, './vendor/supabase.js' + V, './manifest.webmanifest', './icon-eclipse-192.png', './icon-eclipse-512.png', './apple-touch-icon-eclipse.png', './badge-96.png'];
+const CORE = ['./', './index.html', './app.css' + V, './app.js' + V, './icons.js' + V, './eclipse.js' + V, './vendor/supabase.js' + V, './moon.webp' + V, './manifest.webmanifest', './icon-eclipse-192.png', './icon-eclipse-512.png', './apple-touch-icon-eclipse.png', './badge-96.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));

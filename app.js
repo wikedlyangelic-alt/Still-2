@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 29; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 30; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -32,6 +32,13 @@
   function dayKey(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function startOfDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
   function timeLabel(d) { try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
+  // small numbers read as words: "Seven so far today", "three moments"
+  var ONES = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+  var TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+  function words(n) { return n < 20 ? ONES[n] : n < 100 ? TENS[Math.floor(n / 10)] + (n % 10 ? '-' + ONES[n % 10] : '') : n.toLocaleString(); }
+  function capital(t) { return t ? t.charAt(0).toUpperCase() + t.slice(1) : t; }
+  function times(n) { return n === 1 ? 'once' : n === 2 ? 'twice' : words(n) + ' times'; }
+  function listOf(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function plural(n, one) { return n + ' ' + (n === 1 ? one : one + 's'); }
   function dayInfo(d, count, noun) {
     var today = startOfDay(new Date());
@@ -40,7 +47,7 @@
     // the medallion carries the day's number, so the heading says only which day it was and the line under it the count;
     // the full date shows once, in the line under the screen's title (version 19)
     var title = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff < 7 ? WEEKDAYS[d.getDay()] : md;
-    return { num: d.getDate(), title: title, sub: plural(count, noun), label: WEEKDAYS[d.getDay()] + ', ' + md };
+    return { num: d.getDate(), title: title, sub: words(count) + ' ' + (count === 1 ? noun : noun + 's').replace('entrys', 'entries'), label: WEEKDAYS[d.getDay()] + ', ' + md };
   }
 
   var toastTimer = null, toastAct = null;
@@ -308,36 +315,51 @@
     var h = Math.round(m / 60); if (h < 24) { return plural(h, 'hour') + ' ago'; }
     return plural(Math.round(h / 24), 'day') + ' ago';
   }
-  // The account row in Settings shows who is signed in and where the journal is kept.
+  // The top of Settings says where the journal is kept; the Account row says whether you are signed in.
+  function clockAt(d) { var k = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000); return (k === 0 ? 'at ' : k === 1 ? 'yesterday at ' : 'on ' + MONTHS[d.getMonth()] + ' ' + d.getDate() + ' at ') + timeLabel(d); }
+  function keptWhere() {
+    if (DEMO) { return ['Demo mode is on.', 'Your own entries are put away safely.']; }
+    if (LOCAL) { return ['On this phone only.', 'Nothing is sent anywhere. Save a copy now and then.']; }
+    if (!SYNC.user) { return ['On this phone only.', 'Sign in to keep a copy safe.']; }
+    if (SYNC.state === 'busy' && !SYNC.last) { return ['Backing up.', 'This takes a moment the first time.']; }
+    if (SYNC.state === 'error') { return ['Not backed up yet.', 'It’s safe on this phone, and Still will try again.']; }
+    return SYNC.last ? ['All backed up.', 'Saved to your account ' + clockAt(SYNC.last) + '.'] : ['Not backed up yet.', 'It’s safe on this phone.'];
+  }
   function paintCloud() {
-    var sub = $('s-account-sub');
-    if (!sub) { return; }
-    if (!SYNC.user) { sub.textContent = LOCAL ? 'Not signed in · on this phone only' : 'Not signed in'; return; }
-    var who = SYNC.user.email || 'Signed in';
-    if (DEMO) { sub.textContent = who + ' · backup paused for demo mode'; return; }
-    if (LOCAL) { sub.textContent = who + ' · on this phone only'; return; }
-    sub.textContent = who + ' · ' + (SYNC.state === 'busy' ? 'backing up now' : SYNC.state === 'error' ? 'backup will retry' : SYNC.last ? 'backed up ' + ago(SYNC.last) : 'not backed up yet');
+    if (!$('s-say')) { return; }
+    var k = keptWhere();
+    $('s-say').textContent = k[0]; $('s-say-sub').textContent = k[1];
+    $('s-account-sub').textContent = SYNC.user ? 'Signed in' : 'Not signed in';
   }
   function paintAccount() {
-    var inn = !!SYNC.user;
+    var inn = !!SYNC.user, coded = !inn && !$('a-codebox').hidden, kept = keptWhere();
     $('a-in').hidden = !inn; $('a-out').hidden = inn;
-    $('acct-title').textContent = !inn ? (LOCAL ? 'Your account' : 'Back up your moments') : LOCAL ? 'Signed in' : 'Backed up';
+    $('a-emailbox').hidden = coded; $('a-again').hidden = !coded;
+    $('acct-title').textContent = inn ? kept[0] : coded ? 'Check your email.' : LOCAL ? 'Your account.' : 'Keep it safe.';
     if (inn) {
-      $('a-status').textContent = 'Signed in as ' + (SYNC.user.email || 'you') + '. ' + (LOCAL ? 'Your journal is kept on this phone only, so nothing is backed up. You can still get reminders.' : SYNC.state === 'busy' ? 'Backing up now.' : SYNC.last ? 'Last backed up ' + ago(SYNC.last) + '.' : 'Not backed up yet.');
+      $('a-status').textContent = 'Signed in as ' + (SYNC.user.email || 'you') + '. ' + (LOCAL ? 'Your journal stays on this phone. You can still get reminders.' : kept[1]);
       $('a-sync').disabled = SYNC.busy;
-      $('a-sync').textContent = SYNC.busy ? 'Backing up…' : 'Back up now';
+      $('a-sync').textContent = SYNC.busy ? 'Backing up' : 'Back up now';
     } else {
-      $('a-status').textContent = !sb ? 'Backup is not available right now. Everything is still saved on this phone.' : LOCAL ? 'Your journal stays on this phone. Signing in only turns on reminders; nothing you write is sent anywhere.' : 'Everything you write is saved on this phone. Sign in to keep a copy safe in the cloud and see it on other devices.';
+      $('a-status').textContent = !sb ? 'Backup isn’t available right now. Everything is still saved on this phone.' : coded ? 'We sent a six-digit code to ' + pendingEmail + '.' : LOCAL ? 'Your journal stays on this phone. Signing in only turns on reminders.' : 'Sign in and Still keeps a copy of everything you write.';
     }
+    paintCode();
     $('a-sync').hidden = DEMO || LOCAL;
     if (DEMO) {
-      $('acct-title').textContent = 'Backup paused';
-      $('a-status').textContent = 'Demo mode is on, so backup is paused. Your own entries are safe on this phone and come back when you turn it off.';
+      $('acct-title').textContent = 'Backup is paused.';
+      $('a-status').textContent = 'Demo mode is on. Your own entries come back when you turn it off.';
     }
     $('a-msg').textContent = SYNC.msg || '';
     paintDemo();
     paintCloud();
     paintSettings();
+  }
+  // The code (version 30): six stars wait under six gaps, and each digit you type lights one
+  function paintCode() {
+    var v = String($('a-code').value || '').replace(/\D/g, '').slice(0, 6), box = $('a-cells'), i;
+    if (!box.children.length) { var h = ''; for (i = 0; i < 6; i++) { h += '<span><b style="font-weight:400"></b><i></i></span>'; } box.innerHTML = h; }
+    for (i = 0; i < 6; i++) { var c = box.children[i]; c.firstChild.textContent = v[i] || ''; c.classList.toggle('on', i < v.length); c.classList.toggle('next', i === v.length); }
+    $('a-verify').disabled = SYNC.checking || v.length < 6;
   }
   function sendLink() {
     var email = String($('a-email').value || '').trim().toLowerCase();
@@ -349,8 +371,9 @@
       pendingEmail = email;
       try { localStorage.setItem('still-auth-email', email); } catch (e) {}
       $('a-codebox').hidden = false;
-      $('a-send').textContent = 'Send a new code'; $('a-send').classList.add('tonal');
-      SYNC.msg = 'We emailed a 6-digit code to ' + email + '. It can take a minute to arrive.';
+      $('a-code').value = '';
+      $('a-send').textContent = 'Send another code'; $('a-send').classList.add('tonal');
+      SYNC.msg = 'It can take a minute to arrive.';
       paintAccount();
       setTimeout(function () { try { $('a-code').focus({ preventScroll: true }); } catch (e) {} }, 60);
     }).catch(function (err) { $('a-send').disabled = false; SYNC.msg = errText(err); paintAccount(); });
@@ -358,20 +381,20 @@
   function verifyCode() {
     var code = String($('a-code').value || '').replace(/\D/g, '');
     if (code.length < 6) { SYNC.msg = 'Enter the code from the email.'; paintAccount(); return; }
-    $('a-verify').disabled = true; SYNC.msg = 'Checking…'; paintAccount();
+    SYNC.checking = true; SYNC.msg = 'Checking…'; paintAccount();
     sb.auth.verifyOtp({ email: pendingEmail, token: code, type: 'email' }).then(function (res) {
       if (res.error && !/rate limit|fetch|network/i.test(String(res.error.message || ''))) {
         return sb.auth.verifyOtp({ email: pendingEmail, token: code, type: 'signup' }).then(function (r2) { return r2.error ? res : r2; });
       }
       return res;
     }).then(function (res) {
-      $('a-verify').disabled = false;
+      SYNC.checking = false;
       if (res.error) { SYNC.msg = errText(res.error); paintAccount(); return; }
       var u = res.data && (res.data.user || (res.data.session && res.data.session.user));
       SYNC.msg = 'Signed in. Backing up now.';
-      if (u) { setUser(u); }
+      if (u) { setUser(u); $('a-codebox').hidden = true; $('a-code').value = ''; $('a-send').textContent = 'Email me a code'; $('a-send').classList.remove('tonal'); }
       paintAccount();
-    }).catch(function (err) { $('a-verify').disabled = false; SYNC.msg = errText(err); paintAccount(); });
+    }).catch(function (err) { SYNC.checking = false; SYNC.msg = errText(err); paintAccount(); });
   }
   if (sb) {
     $('a-send').addEventListener('click', sendLink);
@@ -382,12 +405,14 @@
       dropPushSub().then(function () { return sb.auth.signOut(); }).then(function () {
         SYNC.msg = 'Signed out. Your entries stay on this phone.';
         $('a-codebox').hidden = true; $('a-code').value = '';
-        $('a-send').textContent = 'Email me a sign-in code'; $('a-send').classList.remove('tonal');
+        $('a-send').textContent = 'Email me a code'; $('a-send').classList.remove('tonal');
         setUser(null);
       });
     });
     var codeTimer = null;
+    $('a-again').addEventListener('click', function () { $('a-codebox').hidden = true; $('a-code').value = ''; $('a-send').textContent = 'Email me a code'; $('a-send').classList.remove('tonal'); SYNC.msg = ''; paintAccount(); });
     $('a-code').addEventListener('input', function () {
+      paintCode();
       clearTimeout(codeTimer);
       if (String($('a-code').value).replace(/\D/g, '').length === 6) {
         codeTimer = setTimeout(function () { if (String($('a-code').value).replace(/\D/g, '').length === 6 && !$('a-verify').disabled) { verifyCode(); } }, 450);
@@ -420,7 +445,7 @@
     var row = $('a-demo'); if (!row) { return; }
     row.hidden = !demoAllowed();
     row.setAttribute('aria-checked', DEMO ? 'true' : 'false');
-    $('a-demo-sub').textContent = DEMO ? 'On · anything written now is thrown away' : 'Sample entries for showing Still';
+    $('a-demo-sub').textContent = DEMO ? 'Anything written now is thrown away' : 'Sample entries for showing Still';
     $('w-demo').hidden = !DEMO;
   }
   function setDemo(on) {
@@ -437,6 +462,7 @@
       try { localStorage.removeItem(DEMO_FLAG); localStorage.removeItem(DEMO_KEY); } catch (e) {}
       DB = loadReal();
     }
+    if (!on) { afDo('readwrite', function (st) { AF.list.filter(function (x) { return x.demo; }).forEach(function (x) { st.delete(x.id); }); }).catch(function () {}); AF.list = AF.list.filter(function (x) { return !x.demo; }); }
     dirtyAll(); renderCurrent(); paintAccount();
     toast(on ? 'Demo mode is on. Your own entries are put away safely.' : 'Demo mode is off. Your own entries are back.');
     if (!on) { syncSoon(300); }
@@ -514,7 +540,7 @@
   var SLOT_IDS = ['morning', 'evening', 'journal-1', 'journal-2', 'journal-3'];
   var JOURNAL_IDS = SLOT_IDS.slice(2);
   var SLOT_DEFAULT = { morning: '07:30', evening: '21:00', 'journal-1': '10:00', 'journal-2': '13:00', 'journal-3': '16:00' };
-  var CHECKIN_INFO = { morning: { name: 'Morning check-in', icon: 'light_mode' }, evening: { name: 'Evening check-in', icon: 'bedtime' } };
+  var CHECKIN_INFO = { morning: { name: 'Morning check-in', ask: 'What are you worried about right now?' }, evening: { name: 'Evening check-in', ask: 'Did anyone upset you so far today?' } };
   var REM_KEY = 'still2-reminders';
   var REM = { row: null, user: null, busy: '', saving: 0, msg: '', fresh: '' };
   var remPainted = '', remChain = Promise.resolve();
@@ -527,7 +553,7 @@
   function hm(t) { return String(t || '').slice(0, 5); }
   function toMin(t) { var p = hm(t).split(':'); return (+p[0]) * 60 + (+p[1]); }
   function myRow() { return SYNC.user && REM.user === SYNC.user.id ? REM.row : null; }
-  function slotName(id) { return CHECKIN_INFO[id] ? CHECKIN_INFO[id].name : 'Journal reminder'; }
+  function slotName(id) { return CHECKIN_INFO[id] ? CHECKIN_INFO[id].name : 'A nudge to write'; }
   // A row's five slots, with defaults filled in. A row saved by an older copy of the app (times, no slots) becomes journal reminders.
   function slotsOf(row) {
     var by = {};
@@ -543,28 +569,22 @@
   // On for this phone: something is switched on and this phone may show notifications.
   function remOn() { return !!(myRow() && anyOn(curSlots()) && phoneOK()); }
   function remTimeLabel(t) { var d = new Date(2000, 0, 1, Math.floor(toMin(t) / 60), toMin(t) % 60); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return hm(t); } }
-  function nextLabel(iso) {
-    var d = new Date(iso); if (!iso || isNaN(d.getTime())) { return ''; }
-    var diff = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400000);
-    return (diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : 'on ' + WEEKDAYS[d.getDay()]) + ' at ' + remTimeLabel(pad(d.getHours()) + ':' + pad(d.getMinutes()));
-  }
-  // "The next one is the evening check-in, today at 9:00 PM." Which one it is: the switched-on slot at that clock time
-  // (a check-in wins a tie with a journal reminder, as in claim_due_reminders()).
+  // The words at the top of Reminders: "Next one at 9:00." and "The evening check-in, tonight." Which one it is: the
+  // switched-on slot at that clock time (a check-in wins a tie with a journal reminder, as in claim_due_reminders()).
   function nextOf(row) {
-    if (!row || !row.next_at) { return ''; }
-    var d = new Date(row.next_at); if (isNaN(d.getTime())) { return ''; }
+    var d = row && row.next_at ? new Date(row.next_at) : null;
+    if (!d || isNaN(d.getTime())) { return null; }
     var t = pad(d.getHours()) + ':' + pad(d.getMinutes()), hit = slotsOf(row).filter(function (s) { return s.on && s.at === t; })[0];
-    var what = !hit ? '' : CHECKIN_INFO[hit.id] ? 'the ' + CHECKIN_INFO[hit.id].name.toLowerCase() : 'a journal reminder';
-    return 'The next one is ' + (what ? what + ', ' : '') + nextLabel(row.next_at);
+    var diff = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400000);
+    var when = diff === 0 ? (d.getHours() >= 17 ? 'tonight' : 'today') : diff === 1 ? 'tomorrow' : 'on ' + WEEKDAYS[d.getDay()];
+    return ['Next one at ' + timeLabel(d).replace(/\s*[AP]M$/i, '') + '.', capital(hit && CHECKIN_INFO[hit.id] ? 'the ' + CHECKIN_INFO[hit.id].name.toLowerCase() : 'a nudge to write') + ', ' + when + '.'];
   }
-  // the short form for the Settings row: "evening check-in, today at 9:00 PM"
+  // the short form for the Settings row: "Next at 9:00 PM"
   function nextShort(row) {
-    var d = new Date(row.next_at); if (isNaN(d.getTime())) { return ''; }
-    var t = pad(d.getHours()) + ':' + pad(d.getMinutes()), hit = slotsOf(row).filter(function (s) { return s.on && s.at === t; })[0];
-    var what = !hit ? '' : CHECKIN_INFO[hit.id] ? CHECKIN_INFO[hit.id].name.toLowerCase() : 'journal reminder';
-    return (what ? what + ', ' : 'next ') + nextLabel(row.next_at);
+    var d = new Date(row.next_at); if (isNaN(d.getTime())) { return 'On'; }
+    var diff = Math.round((startOfDay(d) - startOfDay(new Date())) / 86400000);
+    return 'Next ' + (diff === 0 ? '' : diff === 1 ? 'tomorrow ' : WEEKDAYS[d.getDay()] + ' ') + 'at ' + timeLabel(d);
   }
-  function sentence(x) { return /[.!?]$/.test(x) ? x : x + '.'; }
   function keepRem() { try { localStorage.setItem(REM_KEY, JSON.stringify({ user: REM.user, row: REM.row })); } catch (e) {} }
   function b64u(str) {
     var b = String(str).replace(/-/g, '+').replace(/_/g, '/'); while (b.length % 4) { b += '='; }
@@ -653,45 +673,47 @@
   function paintBell() {
     var row = myRow(), on = remOn(), sub = $('s-remind-sub');
     $('s-remind').classList.toggle('on', on);
-    sub.textContent = !SYNC.user ? 'Sign in to set up' : on ? (row && row.next_at ? 'On · ' + nextShort(row) : 'On') : 'Off';
+    sub.textContent = !SYNC.user ? 'Sign in to set up' : on ? (row && row.next_at ? nextShort(row) : 'On') : 'Off';
   }
   function slotHtml(s, signed) {
     var info = CHECKIN_INFO[s.id], shown = s.on && phoneOK(), label = remTimeLabel(s.at), name = slotName(s.id);
-    return '<div class="rem-slot' + (info ? ' check' : '') + (shown ? '' : ' off') + (REM.fresh === s.id ? ' fresh' : '') + '" role="listitem" data-slot="' + s.id + '">' +
-      (info ? '<span class="rem-ico" aria-hidden="true"><span class="msr">' + iconSvg(info.icon) + '</span></span>' : '') +
-      '<span class="rem-when">' +
-        (info ? '<span class="rem-name" aria-hidden="true">' + esc(info.name) + '</span>' : '') +
-        '<span class="rem-label" aria-hidden="true">' + esc(label) + '</span>' +
-        '<input type="time" value="' + esc(s.at) + '" data-slot="' + s.id + '"' + (signed ? '' : ' disabled') + ' aria-label="' + esc(name + ' time, ' + label + '. Tap to change it.') + '">' +
-      '</span>' +
-      '<button type="button" class="rem-sw' + (REM.busy === s.id ? ' busy' : '') + '" role="switch" data-sw="' + s.id + '" aria-checked="' + (shown ? 'true' : 'false') + '" aria-label="' + esc(name + ' at ' + label) + '"' + (sb ? '' : ' disabled') + '>' +
-        '<span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span></button>' +
-    '</div>';
+    return '<div class="rem-slot' + (shown ? '' : ' off') + (REM.fresh === s.id ? ' fresh' : '') + '" role="listitem" data-slot="' + s.id + '">' +
+      '<span class="rem-when"><span class="rem-label" aria-hidden="true">' + esc(label) + '</span><span class="rem-name" aria-hidden="true">' + (info ? esc(info.name) : 'A nudge to write') + '</span>' + (info ? '<span class="rem-ask" aria-hidden="true">' + esc(info.ask) + '</span>' : '') +
+        '<input type="time" value="' + esc(s.at) + '" data-slot="' + s.id + '"' + (signed ? '' : ' disabled') + ' aria-label="' + esc(name + ' time, ' + label + '. Tap to change it.') + '"></span>' +
+      '<button type="button" class="rem-sw' + (REM.busy === s.id ? ' busy' : '') + '" role="switch" data-sw="' + s.id + '" aria-checked="' + (shown ? 'true' : 'false') + '" aria-label="' + esc(name + ' at ' + label) + '"' + (sb ? '' : ' disabled') + '><span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span></button></div>';
   }
   function paintSlots(slots, signed) {
     var key = JSON.stringify([slots, signed, phoneOK(), REM.busy, REM.fresh]);
     if (key === remPainted) { return; }
     remPainted = key;
-    $('r-checks').innerHTML = slots.slice(0, 2).map(function (s) { return slotHtml(s, signed); }).join('');
-    $('r-journal').innerHTML = slots.slice(2).map(function (s) { return slotHtml(s, signed); }).join('');
+    // one list, in the order of the day. A switch that only changed state is updated in place, so its star slides across.
+    var list = $('r-list'), sorted = slots.slice().sort(function (a, b) { return toMin(a.at) - toMin(b.at); });
+    var same = list.children.length === sorted.length && sorted.every(function (s, i) { return list.children[i].getAttribute('data-slot') === s.id && list.children[i].querySelector('input').value === s.at; }) && !REM.fresh && list.getAttribute('data-signed') === String(signed);
+    if (same) {
+      sorted.forEach(function (s, i) {
+        var row = list.children[i], on = s.on && phoneOK(), sw = row.querySelector('.rem-sw');
+        row.classList.toggle('off', !on); sw.setAttribute('aria-checked', String(on)); sw.classList.toggle('busy', REM.busy === s.id);
+      });
+    } else { list.innerHTML = sorted.map(function (s) { return slotHtml(s, signed); }).join(''); list.setAttribute('data-signed', String(signed)); }
     REM.fresh = '';
   }
   function paintRem() {
     paintBell();
     var signed = !!(sb && SYNC.user), p = perm(), row = myRow(), on = remOn();
     var slots = signed ? curSlots() : slotsOf(null);
-    var sub;
-    if (!sb) { sub = 'Reminders are not available right now.'; }
-    else if (!signed) { sub = "Reminders come from Still's server, so you need to be signed in."; }
-    else if (!pushOK()) { sub = "This browser can't show notifications. Open Still from your home screen."; }
-    else if (p === 'denied') { sub = 'Notifications are blocked for Still on this phone.'; }
-    else if (REM.busy || REM.saving) { sub = 'Saving…'; }
-    else if (on) { sub = row && row.next_at ? sentence(nextOf(row)) : 'On.'; }
-    else { sub = 'Tap a time to change it, and a switch to turn that one on.'; }
+    var next = on ? nextOf(row) : null, say, sub;
+    if (!sb) { say = 'Not right now.'; sub = 'Reminders aren’t available at the moment.'; }
+    else if (!signed) { say = 'Sign in first.'; sub = 'Reminders come from Still’s server, so it needs to know which phone is yours.'; }
+    else if (!pushOK()) { say = 'Open Still from your home screen.'; sub = 'This browser can’t show notifications.'; }
+    else if (p === 'denied') { say = 'Notifications are blocked.'; sub = 'Still can’t reach this phone until you allow them.'; }
+    else if (next) { say = next[0]; sub = next[1]; }
+    else if (on) { say = $('r-say').textContent || 'On.'; sub = REM.busy || REM.saving ? 'Saving…' : ''; }
+    else { say = 'All quiet.'; sub = 'Tap a time to change it, and its star to turn it on.'; }
+    $('r-say').textContent = say; $('r-say').classList.toggle('long', say.length > 24);
     $('r-sub').textContent = sub;
     $('r-signin').hidden = signed || !sb;
-    Array.prototype.forEach.call(document.querySelectorAll('#sheet-remind .rem-group'), function (g) { g.classList.toggle('locked', !signed); });
-    $('r-test').hidden = !on;
+    $('r-list').classList.toggle('locked', !signed);
+    $('r-test').style.visibility = on ? '' : 'hidden';
     paintSlots(slots, signed);
     $('r-msg').textContent = REM.msg || (signed && p === 'denied' ? BLOCKED_HELP : '');
   }
@@ -703,7 +725,7 @@
     var name = slotName(id);
     if (s.on && phoneOK()) {
       s.on = false;
-      setSlots(slots).then(function () { toast(CHECKIN_INFO[id] ? name + ' is off.' : 'The ' + remTimeLabel(s.at) + ' journal reminder is off.'); }).catch(function () {});
+      setSlots(slots).then(function () { toast(CHECKIN_INFO[id] ? name + ' is off.' : 'The ' + remTimeLabel(s.at) + ' nudge is off.'); }).catch(function () {});
       return;
     }
     if (!pushOK()) { REM.msg = "This browser can't show notifications. Open Still from your home screen in Chrome."; paintRem(); return; }
@@ -717,7 +739,7 @@
       var now = curSlots(), at = '';
       now.forEach(function (x) { if (x.id === id) { x.on = true; at = x.at; } });
       REM.busy = '';
-      return setSlots(now).then(function () { toast((CHECKIN_INFO[id] ? name : 'Journal reminder') + ' is on, every day at ' + remTimeLabel(at) + '.'); });
+      return setSlots(now).then(function () { toast((CHECKIN_INFO[id] ? name : 'The nudge') + ' is on, every day at ' + remTimeLabel(at) + '.'); });
     }).catch(function (err) {
       REM.busy = ''; remPainted = '';
       REM.msg = err && err.still === 'denied' ? BLOCKED_HELP : err && err.still ? 'Still needs your permission to send notifications. Tap the switch again and choose Allow.' : errText(err);
@@ -756,7 +778,7 @@
     closeSheet('sheet-remind');
     setTimeout(function () { paintAccount(); openSheet('sheet-account', 'a-email'); }, 360);
   });
-  ['r-checks', 'r-journal'].forEach(function (listId) {
+  ['r-list'].forEach(function (listId) {
     $(listId).addEventListener('click', function (e) {
       var sw = e.target.closest('[data-sw]');
       if (sw) { toggleSlot(sw.getAttribute('data-sw')); return; }
@@ -890,18 +912,54 @@
     requestAnimationFrame(step);
   }
 
-  /* ---------- stars ---------- */
-  function sprinkle(el, n, seed) {
-    var s = seed, html = '';
-    var rnd = function () { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
-    for (var i = 0; i < n; i++) {
-      var r = rnd(), d = (0.8 + rnd() * 1.5).toFixed(2);
-      html += '<span style="left:' + (rnd() * 100).toFixed(2) + '%;top:' + (rnd() * 100).toFixed(2) + '%;width:' + d + 'px;height:' + d + 'px;animation:' + (r < 0.7 ? 'twA' : 'twB') + ' ' + (3 + rnd() * 5).toFixed(1) + 's ease-in-out ' + (rnd() * 6).toFixed(1) + 's infinite"></span>';
+  /* ---------- the look (version 30) ---------- */
+  // One star for the whole app: a round core with short rays (the CSS copy is --star). R is its reach.
+  var STAR_D = 'M0-12L.85-2.1 3.4-3.4 2.1-.85 12 0 2.1.85 3.4 3.4.85 2.1 0 12-.85 2.1-3.4 3.4-2.1.85-12 0-2.1-.85-3.4-3.4-.85-2.1Z';
+  function starSvg(x, y, R, fill) { return '<g transform="translate(' + x + ' ' + y + ') scale(' + (R / 12).toFixed(3) + ')" fill="' + fill + '"><path d="' + STAR_D + '"/><circle r="2.9"/></g>'; }
+  // with its halo, as one group that can pop in on its own
+  function starGroup(x, y, R, c, core, cls) { return '<g class="' + (cls || 'sg') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (R * 1.15).toFixed(1) + '" fill="' + c + '" opacity=".2"/>' + starSvg(x, y, R, core) + '</g>'; }
+  function popIn(el, at, peak) { return move(el, [{ opacity: 0, transform: 'scale(0) rotate(-50deg)' }, { opacity: 1, transform: 'scale(' + (peak || 1.5) + ') rotate(0deg)', offset: 0.45 }, { opacity: 1, transform: 'none' }], { duration: 620, delay: at || 0 }); }
+
+  // One moon for the whole app: a picture of the full moon with its dark side drawn over it. q is how much is lit.
+  // side 'r': the dark is on the right, so it is lit from the left (every still moon); 'l' only while it waxes.
+  function moonDark(q, side) {
+    if (q >= 0.999) { return 'M0 0'; }
+    var c = 54, R = 52, a = side === 'l' ? 0 : 1, rx = (Math.abs(1 - 2 * q) * R).toFixed(2);
+    if (q <= 0.001) { return 'M54 2A52 52 0 1 1 53.9 2Z'; }
+    return 'M' + c + ' ' + (c - R) + 'A' + R + ' ' + R + ' 0 0 ' + a + ' ' + c + ' ' + (c + R) + 'A' + rx + ' ' + R + ' 0 0 ' + (q > 0.5 ? 1 - a : a) + ' ' + c + ' ' + (c - R) + 'Z';
+  }
+  function moonGlow(q) { return q <= 0.001 ? '0' : (0.25 + 0.75 * q).toFixed(3); }
+  function moonHtml(q, size, cls) {
+    return '<span class="moonx' + (size >= 60 ? ' big' : '') + (cls ? ' ' + cls : '') + '" style="--s:' + size + 'px;--mg:' + (size >= 60 ? moonGlow(q) : 0) + '" aria-hidden="true"><span class="mx-clip"><img src="moon.webp?v=' + VERSION + '" alt="" draggable="false"><svg viewBox="0 0 108 108" focusable="false"><path d="' + moonDark(q, 'r') + '" fill="url(#mx-dark)" fill-opacity=".97"/></svg></span></span>';
+  }
+  function share01(f, p) { return f + p ? f / (f + p) : 0; }
+
+  // The night sky: a still field drawn once, then a few dozen stars that twinkle at their own pace (opacity and transform
+  // only). Real star colours: mostly warm white, some blue-white, a few amber.
+  var SKY = ['#F6EBCF', '#F6EBCF', '#F6EBCF', '#FFF8E8', '#CBD9FF', '#DCE5FF', '#FFCF96'];
+  function sprinkle(el, still, alive, rays, seed) {
+    var s = seed, rnd = function () { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }, i, d;
+    var tone = function () { return SKY[Math.floor(rnd() * SKY.length)]; };
+    var html = '<span class="haze" style="border-radius:0;opacity:1;background-color:transparent"></span><svg aria-hidden="true" focusable="false">';
+    for (i = 0; i < still; i++) { html += '<circle cx="' + (rnd() * 100).toFixed(2) + '%" cy="' + (rnd() * 100).toFixed(2) + '%" r="' + (0.4 + rnd() * 0.55).toFixed(2) + '" fill="' + tone() + '" opacity="' + (0.12 + rnd() * 0.26).toFixed(2) + '"/>'; }
+    html += '</svg>';
+    for (i = 0; i < alive + rays; i++) {
+      var ray = i >= alive;
+      d = ray ? 8 + rnd() * 4 : 1.5 + rnd() * 0.9;
+      // the few bright ones keep to the edges, out of the way of your words
+      var px = rnd() * 100, py = rnd() * 100;
+      if (ray) { var side = (i - alive) % 5; px = side === 0 ? 2 + rnd() * 3 : side === 1 ? 94 + rnd() * 3 : side === 2 ? 34 + rnd() * 16 : side === 3 ? 58 + rnd() * 14 : 58 + rnd() * 14; py = side < 2 ? 20 + rnd() * 52 : side === 3 ? 1.5 + rnd() * 2.5 : 88 + rnd() * 9; }
+      html += '<span' + (ray ? ' class="ray"' : '') + ' style="--sc:' + tone() + ';left:' + px.toFixed(2) + '%;top:' + py.toFixed(2) + '%;width:' + d.toFixed(2) + 'px;height:' + d.toFixed(2) + 'px;animation:' + (ray ? 'twC' : rnd() < 0.55 ? 'twA' : 'twB') + ' ' + ((ray ? 5 : 2.6) + rnd() * 5).toFixed(1) + 's ease-in-out -' + (rnd() * 9).toFixed(1) + 's infinite"></span>';
     }
     el.innerHTML = html;
   }
-  sprinkle($('stars'), 36, 20261207);
-  sprinkle($('nav-stars'), 40, 20261214);
+  sprinkle($('stars'), 44, 17, 5, 20261207);
+  sprinkle($('nav-stars'), 44, 17, 5, 20261214);
+
+  // The star on a button's rim runs once round it when you press it, and when a screen opens
+  function lapOnce(b) { if (!b || reduceMotion) { return; } b.classList.remove('lap'); void b.offsetWidth; b.classList.add('lap'); }
+  document.addEventListener('pointerdown', function (e) { var b = e.target.closest && e.target.closest('.pill-btn'); if (b && !b.disabled) { lapOnce(b); } });
+  document.addEventListener('animationend', function (e) { if (e.animationName === 'rimLap') { e.target.classList.remove('lap'); } });
 
   /* ---------- the star line with travelling light ---------- */
   function Timeline(scrollEl, tlEl, currentEl, onMore) {
@@ -935,16 +993,19 @@
       nodes.push({ el: el, x: x, y: y, day: isDay, label: el.getAttribute('data-label'), lit: null, near: null });
     }
     this.nodes = nodes;
-    var len = [0], d = '';
-    for (var j = 0; j < nodes.length; j++) {
-      d += (j ? ' L' : 'M') + nodes[j].x + ' ' + nodes[j].y;
-      if (j) { var dx = nodes[j].x - nodes[j - 1].x, dy = nodes[j].y - nodes[j - 1].y; len.push(len[j - 1] + Math.sqrt(dx * dx + dy * dy)); }
+    // the line stops short of a day's number and starts again after it, so the number stands clear (version 30)
+    var segs = [], upTo = [''], d = '';
+    for (var j = 1; j < nodes.length; j++) {
+      var a = nodes[j - 1], b = nodes[j], dx = b.x - a.x, dy = b.y - a.y, L = Math.max(1, Math.sqrt(dx * dx + dy * dy)), g0 = a.day ? 31 : 0, g1 = b.day ? 31 : 0;
+      var s = { x0: a.x + dx * g0 / L, y0: a.y + dy * g0 / L, x1: b.x - dx * g1 / L, y1: b.y - dy * g1 / L, ok: L > g0 + g1 };
+      segs.push(s);
+      if (s.ok) { d += 'M' + s.x0.toFixed(1) + ' ' + s.y0.toFixed(1) + 'L' + s.x1.toFixed(1) + ' ' + s.y1.toFixed(1); }
+      upTo.push(d);
     }
-    this.len = len; this.total = len[len.length - 1] || 0;
+    this.segs = segs; this.upTo = upTo;
     if (this.svg) {
       this.svg.setAttribute('height', String(Math.max(1, this.tl.scrollHeight)));
-      this.trackPath.setAttribute('d', nodes.length > 1 ? d : '');
-      this.litPath.setAttribute('d', nodes.length > 1 ? d : '');
+      this.trackPath.setAttribute('d', d);
     }
     this.first = nodes.length ? nodes[0].y : 0; this.last = nodes.length ? nodes[nodes.length - 1].y : 0;
     this.start = this.first;
@@ -958,7 +1019,7 @@
     var cruise = H * 0.42, start = Math.min(cruise, this.start || this.first);
     var ramp = Math.min(240, Math.max(0, this.scroll.scrollHeight - H) * 0.6), t = ramp < 1 ? 1 : Math.min(1, top / ramp);
     var litY = top + start + (cruise - start) * t * t * (3 - 2 * t);
-    var litLen = 0, hx = 36, hy = this.first;
+    var litD = '', hx = 36, hy = this.first, shy = false;
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i], lit = n.y <= litY + 0.5, near = !n.day && lit && litY - n.y < 70;
       if (lit !== n.lit) { n.el.classList.toggle('lit', lit); n.lit = lit; }
@@ -968,19 +1029,22 @@
         var nx = nodes[i + 1];
         if (nx && nx.y > litY) {
           var f = (litY - n.y) / Math.max(1, nx.y - n.y);
-          litLen = this.len[i] + f * (this.len[i + 1] - this.len[i]); hx = n.x + f * (nx.x - n.x); hy = litY;
-        } else if (!nx) { litLen = this.total; hx = n.x; hy = n.y; }
+          var sg = this.segs[i];
+          hx = n.x + f * (nx.x - n.x); hy = litY; litD = this.upTo[i];
+          if (sg.ok && hy > sg.y0) { litD += 'M' + sg.x0.toFixed(1) + ' ' + sg.y0.toFixed(1) + 'L' + (hy >= sg.y1 ? sg.x1.toFixed(1) + ' ' + sg.y1.toFixed(1) : hx.toFixed(1) + ' ' + hy.toFixed(1)); }
+          shy = hy < sg.y0 || hy > sg.y1;
+        } else if (!nx) { litD = this.upTo[i]; hx = n.x; hy = n.y; }
       }
     }
     if (this.litPath) {
-      this.litPath.setAttribute('stroke-dasharray', litLen.toFixed(1) + ' ' + (this.total + 20).toFixed(1));
+      this.litPath.setAttribute('d', litD);
       this.grad.setAttribute('y1', String(this.first)); this.grad.setAttribute('y2', String(Math.max(this.first + 1, hy)));
     }
     if (this.headEl) {
       this.headEl.style.transform = 'translate(' + (hx - 5).toFixed(1) + 'px,' + (hy - 5).toFixed(1) + 'px)';
-      this.headEl.style.opacity = nodes.length > 1 && litY > this.first && litY < this.last ? '1' : '0';
+      this.headEl.style.opacity = nodes.length > 1 && litY > this.first && litY < this.last && !shy ? '1' : '0';
     }
-    if (this.current) { this.current.textContent = label; }
+    if (this.current && nodes.length) { this.current.textContent = label; }
   };
   // Opening the screen: a comet of light runs down the line; each star flashes as it passes and its entry rises in.
   // Only what is on screen takes part. The usual light (one lit star at the top) is in place underneath when it ends.
@@ -1031,31 +1095,31 @@
   /* ---------- pages ---------- */
   var current = 'write';
   var dirty = {};
-  function dirtyAll() { dirty = { write: 1, gratitude: 1, mind: 1, patterns: 1, review: 1, settings: 1 }; }
+  function dirtyAll() { dirty = { write: 1, gratitude: 1, mind: 1, patterns: 1, review: 1, settings: 1, affirm: 1 }; }
   dirtyAll();
 
   // Gratitude, thinking of others and the five hard kinds, in the order the Write wheel shows them.
   // qs: the questions Write rotates through for each kind. Check-in reminders ask the same questions by number:
   // keep these lists in step with CHECKINS in supabase/functions/push/index.ts (same kinds, same order).
   var KINDS = {
-    gratitude: { label: 'Gratitude', short: 'gratitude', color: '#EEC56C', on: '#3F2D00', ask: 'Write it down, or tap the mic and say it',
+    gratitude: { label: 'Gratitude', short: 'gratitude', color: '#F6D58A', ask: 'Write it down, or say it out loud',
       qs: ['What are you grateful for?', 'What made you smile today?', 'Who made today a little easier?', 'What went right today?', 'What’s a small thing you’d miss?'] },
-    others: { label: 'Thinking of others', short: 'thinking of others', color: '#7DDBA8', on: '#0B3A22', ask: 'Who did you think of, and what did you do?',
+    others: { label: 'Thinking of others', short: 'thinking of others', color: '#93D6B1', ask: 'Who did you think of, and what did you do?',
       qs: ['Who did you think of today?', 'Did you do something kind for someone?', 'Who could use a message from you?', 'How did you show up for someone?'] },
-    resentful: { label: 'Resentment', short: 'resentment', color: '#E89BEF', on: '#3D0B44', ask: 'What happened, and what went unsaid?',
+    resentful: { label: 'Resentment', short: 'resentment', color: '#E6AFE0', ask: 'What happened, and what went unsaid?',
       qs: ['Did anyone upset you so far today?', 'What are you still holding onto?', 'Who are you replaying an argument with?', 'What felt unfair today?'] },
-    selfish: { label: 'Selfishness', short: 'selfishness', color: '#FFB15C', on: '#3E2200', ask: 'Who carried it instead of you?',
+    selfish: { label: 'Selfishness', short: 'selfishness', color: '#F3B680', ask: 'Who carried it instead of you?',
       qs: ['Where did you put yourself first today?', 'Did you take more than you gave?', 'When did you only think of yourself?'] },
-    afraid: { label: 'Afraid', short: 'fear', color: '#8AB6FF', on: '#0B2A5E', ask: 'What were you protecting?',
+    afraid: { label: 'Afraid', short: 'fear', color: '#A4C5FF', ask: 'What were you protecting?',
       qs: ['What are you worried about right now?', 'What’s weighing on you today?', 'What are you avoiding?', 'What feels uncertain right now?'] },
-    dishonest: { label: 'Dishonest', short: 'dishonesty', color: '#5ED1D6', on: '#053B3E', ask: 'What did you say, or leave out?',
+    dishonest: { label: 'Dishonest', short: 'dishonesty', color: '#83D4DD', ask: 'What did you say, or leave out?',
       qs: ['Were you fully honest today?', 'Did you leave something out?', 'Where did you pretend to be fine?', 'Did you say yes when you meant no?'] },
-    judging: { label: 'Judging', short: 'judgment', color: '#FF8A7A', on: '#4A0F07', ask: 'Who or what, and what did you assume?',
+    judging: { label: 'Judging', short: 'judgment', color: '#FFABA3', ask: 'Who or what, and what did you assume?',
       qs: ['Did you judge a person, place or idea?', 'Who did you size up too quickly?', 'What did you write off before trying?', 'Where were you critical, not curious?'] },
     // no longer offered; kept so any older entry still shows and counts
-    angry: { label: 'Angry', short: 'anger', color: '#C98B83', on: '#3A1512', ask: 'Where did it land, and on whom?', qs: ['What made you angry?'] },
+    angry: { label: 'Angry', short: 'anger', color: '#D9A29A', ask: 'Where did it land, and on whom?', qs: ['What made you angry?'] },
     // the locked last stop on the wheel: your own categories come with Still Plus
-    own: { label: 'Write your own', short: 'your own', color: '#C8BBFF', on: '#2E2170', ask: 'Your own categories and questions come with Still Plus', qs: ['Track what matters to you'] }
+    own: { label: 'Write your own', short: 'your own', color: '#C9BEF4', ask: 'Your own categories and questions come with Still Plus', qs: ['Track what matters to you'] }
   };
   var KIND_ORDER = ['others', 'resentful', 'selfish', 'afraid', 'dishonest', 'judging'];
   var MIND_KINDS = KIND_ORDER.concat(['angry']);
@@ -1073,7 +1137,7 @@
   }
 
   // Write (version 21: no date or clock at the top; the field is one line that grows, so you write right on the line)
-  function renderWrite() { fitWrite(); }
+  function renderWrite() { fitWrite(); paintToday(); }
   // The field is as tall as what is in it (or its placeholder, while empty), so the line sits right under the words.
   // A hidden twin measures it, so the real field's text and caret are never touched while you type.
   var wTwin = null;
@@ -1094,7 +1158,27 @@
     ta.style.overflowY = h >= 190 ? 'auto' : 'hidden';
   }
 
+  // Today's sky: the first three gratitudes are joined by a line, as in "Three for today." After that every new one is
+  // its own star around them, with no line, so a day can hold as many as you write.
+  var SKY3 = [[30, 56], [110, 26], [190, 50]];
+  var SKYX = [[70, 10], [150, 72], [216, 16], [8, 20], [128, 60], [58, 80], [168, 6], [84, 54], [232, 74], [138, 2], [40, 28], [196, 88], [98, 86], [246, 44], [-14, 66], [112, -4]];
+  function skySvg(n, w) {
+    var html = '<svg class="sky3" viewBox="0 0 220 84" width="' + w + '" height="' + Math.round(w * 84 / 220) + '" overflow="visible" aria-hidden="true" focusable="false">', i;
+    for (i = 0; i < 2; i++) { html += '<path class="sl" d="M' + SKY3[i].join(' ') + 'L' + SKY3[i + 1].join(' ') + '" stroke="' + (n > i + 1 ? '#F6D58A' : '#6F688A') + '" stroke-width="1.2" stroke-linecap="round" opacity="' + (n > i + 1 ? '.55' : '.4') + '"/>'; }
+    for (i = 0; i < 3; i++) { html += i < n ? starGroup(SKY3[i][0], SKY3[i][1], i === 2 ? 17 : 14, '#F6D58A', i === 2 ? '#FFF8E6' : '#FFE9B3') : '<circle class="st-slot" cx="' + SKY3[i][0] + '" cy="' + SKY3[i][1] + '" r="4.4" fill="var(--bg)" stroke="#6F688A" stroke-width="1.3"/>'; }
+    for (i = 3; i < Math.min(n, 3 + SKYX.length); i++) { html += starGroup(SKYX[i - 3][0], SKYX[i - 3][1], 6 + (i * 7) % 4, '#F6D58A', '#FFE9B3'); }
+    return html + '</svg>';
+  }
+  function paintToday(fresh) {
+    var n = gratitudesOn(dayKey(new Date())), b = $('w-today');
+    b.innerHTML = skySvg(n, 104);
+    b.setAttribute('aria-label', (n ? capital(words(n)) + (n === 1 ? ' gratitude' : ' gratitudes') : 'No gratitudes') + ' today. Open Gratitude.');
+    if (fresh) { var g = b.querySelectorAll('.sg'); popIn(g[g.length - 1], 200, 2.2); }
+  }
+  $('w-today').addEventListener('click', function () { go('gratitude'); });
+
   // the kind wheel: swipe up or down; when it stops, the one in the middle locks in and Write takes its colour
+  var voiceTone = '#F6D58A';
   var wKind = 'gratitude', kwEl = $('w-kinds'), kwTick = false, kwSettle = null, kwFirst = true;
   // "Write your own" is the Still Plus stop: once the wheel has settled on it and its colour has spread and its line
   // has slid in (version 21: Andrew wants it to land first), Still Plus opens; closing that sends the wheel back to
@@ -1134,7 +1218,7 @@
     }
     wKind = k;
     var page = $('page-write');
-    page.style.setProperty('--wk', K.color); page.style.setProperty('--wk-on', K.on);
+    page.style.setProperty('--wk', K.color); voiceTone = K.color;
     if (changed && !quiet && k !== kwBack) { QI[k]++; }
     kwBack = null;
     if (k === 'own' && changed) { plusReturn = from; }
@@ -1153,12 +1237,8 @@
       // the old question lifts away, the new one slides up into its place, and the kind's colour spreads from the wheel
       ask.classList.add('out');
       setTimeout(function () { paintQ(); ask.classList.remove('out'); ask.classList.add('in'); void ask.offsetWidth; ask.classList.remove('in'); }, 150);
-      spreadColour(K.color);
+      spreadColour(K.color); lapOnce($('w-save'));
     } else { paintQ(); }
-    $('bf0').setAttribute('stop-color', k === 'gratitude' ? '#FFF4D6' : hexMix(K.color, '#FFFFFF', 0.72));
-    $('bf1').setAttribute('stop-color', k === 'gratitude' ? '#F2CF7E' : K.color);
-    $('bf2').setAttribute('stop-color', k === 'gratitude' ? '#C9A0E8' : hexMix(K.color, '#9D90E6', 0.55));
-    $('w-glow').style.background = 'radial-gradient(circle, ' + hexMix(K.color, '#100E1B', 0.1) + '8C, rgba(157, 144, 230, .25) 55%, transparent 72%)';
     if (changed && !quiet) { try { if (navigator.vibrate) { navigator.vibrate(10); } } catch (e) {} }
   }
   function spreadColour(c) {
@@ -1249,9 +1329,9 @@
       '<circle class="c-sun" cx="30" cy="29" r="2.6" fill="#FFFEF8"/></svg>';
   };
   function starG(x, y, r, last) {
-    return '<g class="c-star' + (last ? ' last' : '') + '"><circle class="c-halo" cx="' + x + '" cy="' + y + '" r="' + (r * 2.7) + '" fill="#F6D58A"/>' +
-      (last ? '<path class="c-twinkle" d="M' + x + ' ' + (y - 20) + ' L' + (x + 2) + ' ' + (y - 2) + ' L' + (x + 20) + ' ' + y + ' L' + (x + 2) + ' ' + (y + 2) + ' L' + x + ' ' + (y + 20) + ' L' + (x - 2) + ' ' + (y + 2) + ' L' + (x - 20) + ' ' + y + ' L' + (x - 2) + ' ' + (y - 2) + ' Z" fill="#FFF8E6"/>' : '') +
-      '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="' + (last ? '#FFF8E6' : '#FFE9B3') + '"/></g>';
+    return '<g class="c-star' + (last ? ' last' : '') + '"><circle class="c-halo" cx="' + x + '" cy="' + y + '" r="' + (r * 2.9) + '" fill="#F6D58A"/>' +
+      (last ? '<path class="c-twinkle" d="M' + x + ' ' + (y - 22) + ' L' + (x + 2) + ' ' + (y - 2) + ' L' + (x + 22) + ' ' + y + ' L' + (x + 2) + ' ' + (y + 2) + ' L' + x + ' ' + (y + 22) + ' L' + (x - 2) + ' ' + (y + 2) + ' L' + (x - 22) + ' ' + y + ' L' + (x - 2) + ' ' + (y - 2) + ' Z" fill="#FFF8E6"/>' : '') +
+      starSvg(x, y, r * 2.7, last ? '#FFF8E6' : '#FFE9B3') + '</g>';
   }
   function celeHtml(kind, n) {
     var html = '<span class="c-glow"></span>';
@@ -1356,7 +1436,7 @@
     var k = wKind, m, table;
     if (k === 'gratitude') { m = addMoment(text, usedVoice ? 'voice' : 'typed'); table = 'moments'; }
     else { m = addMind(k, text); table = 'mind_entries'; }
-    if (k === 'gratitude') { setTimeout(function () { celebrateFor(m); }, 120); }
+    if (k === 'gratitude') { paintToday(true); setTimeout(function () { celebrateFor(m); }, 120); }
     $('w-text').value = ''; usedVoice = false; fitWrite();
     saveDraft(); syncWriteGuard();
     toast(k === 'gratitude' ? 'Saved to gratitude.' : 'Saved as ' + KINDS[k].short + '.', { label: 'Undo', run: function () {
@@ -1432,7 +1512,7 @@
     var t = $('w-transcript'); t.scrollTop = t.scrollHeight;
   }
   function setListenState() {
-    $('w-listen-state').textContent = listening ? 'Listening' : 'Paused. Tap the circle to keep talking.';
+    $('w-listen-state').textContent = listening ? 'Listening. Tap the eclipse to pause.' : 'Paused. Tap the eclipse to keep talking.';
     $('w-blob').setAttribute('aria-label', listening ? 'Pause listening' : 'Keep talking');
     $('w-listen').classList.toggle('paused', !listening);
   }
@@ -1455,7 +1535,7 @@
     };
     rec.onend = function () {
       listening = false;
-      if (interimText) { finalText = (finalText + ' ' + interimText).trim(); interimText = ''; }
+      if (interimText) { finalText = (finalText.trim() + ' ' + interimText.trim()).trim(); interimText = ''; }
       $('w-text').value = joinText(); fitWrite();
       if (listenOpen) { paintTranscript(); setListenState(); }
     };
@@ -1512,45 +1592,65 @@
     if (interimText.trim()) { text = [text, cap(interimText.trim())].join(' '); }
     saveWritten(text);
   });
-  function blobPath(t, e, r0, k) {
-    var pts = [], n = 72;
-    for (var i = 0; i < n; i++) {
-      var a = (i / n) * Math.PI * 2;
-      var w = 0.055 * Math.sin(3 * a + t * 0.9 * k) + 0.04 * Math.sin(5 * a - t * 1.3 * k + 1.1) + 0.028 * Math.sin(7 * a + t * 1.9 * k + 2.3) + 0.03 * Math.sin(2 * a - t * 0.5 * k + 0.4);
-      var r = r0 * (1 + 0.025 * Math.sin(t * 0.8) + w * e);
-      pts.push([r * Math.cos(a), r * Math.sin(a)]);
+  // The eclipse listens (version 30): fine rays all round it reach out with your voice, in the kind's colour, and its
+  // star walks slowly round the rim. Drawn on a canvas as one path of lines, so it stays smooth.
+  var VOICE = [];
+  (function () { var s = 41, r = function () { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }; for (var i = 0; i < 210; i++) { VOICE.push([(i + r() * 0.8) / 210 * Math.PI * 2, Math.pow(r(), 2), r(), r() * 6.3, 0.7 + r() * 1.7]); } })();
+  function drawEclipse(cv, t, e, tone) {
+    var x = cv.getContext('2d'), S = cv.width / 320, c = 160, R = 66, warm = tone === '#F6D58A', i, v;
+    x.setTransform(S, 0, 0, S, 0, 0); x.clearRect(0, 0, 320, 320);
+    var g = x.createRadialGradient(c, c, R - 4, c, c, R + 58 + e * 24);
+    g.addColorStop(0, rgba(warm ? '#FFF4D6' : hexMix(tone, '#FFFFFF', 0.6), 0.75)); g.addColorStop(0.16, rgba(tone, 0.34)); g.addColorStop(0.5, rgba(tone, 0.09)); g.addColorStop(1, rgba(tone, 0));
+    x.fillStyle = g; x.fillRect(0, 0, 320, 320);
+    var st = x.createRadialGradient(c, c, R, c, c, R + 74);
+    st.addColorStop(0, warm ? '#FFEFC4' : hexMix(tone, '#FFFFFF', 0.65)); st.addColorStop(0.4, rgba(tone, 0.8)); st.addColorStop(1, rgba(tone, 0));
+    x.strokeStyle = st; x.lineWidth = 1.1; x.lineCap = 'round'; x.beginPath();
+    for (i = 0; i < VOICE.length; i++) {
+      v = VOICE[i];
+      var sway = 0.5 + 0.5 * Math.sin(t * v[4] * 2.1 + v[3]), wide = 0.5 + 0.5 * Math.sin(v[0] * 3 + t * 1.1) * Math.cos(v[0] * 2 - t * 0.7);
+      var L = 5 + v[1] * 20 + e * (6 + 40 * v[2] * sway * (0.35 + 0.65 * wide)), ca = Math.cos(v[0]), sa = Math.sin(v[0]);
+      x.moveTo(c + R * ca, c + R * sa); x.lineTo(c + (R + L) * ca, c + (R + L) * sa);
     }
-    var d = '';
-    for (var j = 0; j < n; j++) {
-      var p0 = pts[(j - 1 + n) % n], p1 = pts[j], p2 = pts[(j + 1) % n], p3 = pts[(j + 2) % n];
-      if (!j) { d = 'M' + p1[0].toFixed(1) + ' ' + p1[1].toFixed(1); }
-      d += ' C' + (p1[0] + (p2[0] - p0[0]) / 6).toFixed(1) + ' ' + (p1[1] + (p2[1] - p0[1]) / 6).toFixed(1) + ' ' + (p2[0] - (p3[0] - p1[0]) / 6).toFixed(1) + ' ' + (p2[1] - (p3[1] - p1[1]) / 6).toFixed(1) + ' ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1);
-    }
-    return d + 'Z';
+    x.stroke();
+    x.beginPath(); x.arc(c, c, R, 0, 7); x.fillStyle = '#050409'; x.fill(); x.strokeStyle = warm ? '#FFE9B3' : hexMix(tone, '#FFFFFF', 0.55); x.lineWidth = 2; x.stroke();
+    var a = 3.93 + t * 0.32, gx = c + R * Math.cos(a), gy = c + R * Math.sin(a), k = 1 + e * 0.22, b = x.createRadialGradient(gx, gy, 0, gx, gy, 30 * k);
+    b.addColorStop(0, '#FFFEF8'); b.addColorStop(0.3, rgba(tone, 0.6)); b.addColorStop(1, rgba(tone, 0));
+    x.fillStyle = b; x.beginPath(); x.arc(gx, gy, 30 * k, 0, 7); x.fill();
+    glintOn(x, gx, gy, 34 * k, '#FFF8E6');
+  }
+  // a four-pointed glint, and the app's star, on a canvas
+  function glintOn(x, gx, gy, L, fill) { var w = L * 0.09; x.beginPath(); x.moveTo(gx, gy - L); x.lineTo(gx + w, gy - w); x.lineTo(gx + L, gy); x.lineTo(gx + w, gy + w); x.lineTo(gx, gy + L); x.lineTo(gx - w, gy + w); x.lineTo(gx - L, gy); x.lineTo(gx - w, gy - w); x.closePath(); x.fillStyle = fill; x.fill(); }
+  var STAR_P = window.Path2D ? new Path2D(STAR_D) : null;
+  function starOn(x, sx, sy, R, fill) {
+    x.save(); x.translate(sx, sy); x.scale(R / 12, R / 12); x.fillStyle = fill;
+    if (STAR_P) { x.fill(STAR_P); }
+    x.beginPath(); x.arc(0, 0, 2.9, 0, 7); x.fill(); x.restore();
   }
   function drawBlob(ts) {
     if (!listenOpen) { blobRaf = 0; return; }
     if (!blobT0) { blobT0 = ts; }
-    var t = (ts - blobT0) / 1000, rest = listening ? 0.55 : 0.18;
-    energy += (rest - energy) * 0.035;
-    var k = reduceMotion ? 0.25 : 1, e = reduceMotion ? Math.min(energy, 0.4) : energy;
-    $('w-blob-path').setAttribute('d', blobPath(t, 1 + e * 1.6, 104 + e * 10, k));
-    $('w-blob-inner').setAttribute('d', blobPath(t * 1.3 + 7, 1.4 + e * 2, 54 + e * 8, k));
-    $('w-blob-inner').setAttribute('transform', 'translate(' + (-26 + 10 * Math.sin(t * 0.6 * k)).toFixed(1) + ' ' + (-30 + 8 * Math.cos(t * 0.5 * k)).toFixed(1) + ')');
-    $('w-glow').style.transform = 'scale(' + (0.92 + e * 0.32).toFixed(3) + ')';
-    $('w-glow').style.opacity = (0.35 + e * 0.4).toFixed(2);
+    energy += ((listening ? 0.42 : 0.06) - energy) * 0.05;
+    drawEclipse($('w-voice'), reduceMotion ? 0 : (ts - blobT0) / 1000, reduceMotion ? Math.min(energy, 0.4) : energy, voiceTone);
     blobRaf = requestAnimationFrame(drawBlob);
   }
 
   // Gratitude
   var gOpen = {};
   var gTL = new Timeline($('g-scroll'), $('g-tl'), $('g-current'), function (key) { gOpen[key] = true; dirty.gratitude = 1; renderGratitude(); });
-  $('g-tl').classList.add('gold');
+  // Opening Gratitude: today's stars light one after another above the line, then the comet runs down it
+  function playSky(delay) {
+    var g = $('g-sky').querySelectorAll('.sg'), l = $('g-sky').querySelectorAll('.sl');
+    Array.prototype.forEach.call(g, function (el, i) { popIn(el, delay + (i < 3 ? i * 170 : 420 + i * 60), i === 2 ? 1.8 : 1.5); });
+    Array.prototype.forEach.call(l, function (el, i) { move(el, [{ opacity: 0 }, { opacity: el.getAttribute('opacity') }], { duration: 420, delay: delay + 120 + i * 170, easing: 'ease' }); });
+    rise($('g-say'), delay + 260, 14); rise($('g-current'), delay + 380, 8);
+  }
   function renderGratitude() {
-    var groups = groupByDay(live(DB.moments));
+    var groups = groupByDay(live(DB.moments)), today = gratitudesOn(dayKey(new Date()));
+    $('g-sky').innerHTML = skySvg(today, 200);
+    $('g-say').textContent = !groups.length ? 'Your sky is empty.' : !today ? 'Nothing yet today.' : today === 3 ? 'Three for today.' : capital(words(today)) + ' so far today.';
     if (!groups.length) {
-      gTL.render('<div class="empty"><p>Your gratitude will show up here, one star at a time.</p><button type="button" class="pill-btn" data-go="write">Write your first one</button></div>');
-      $('g-current').textContent = '';
+      gTL.render('<div class="empty" style="padding-top:8px"><button type="button" class="pill-btn" data-go="write">Write your first one</button></div>');
+      $('g-current').textContent = 'Your gratitude shows up here, one star at a time.';
       return;
     }
     var html = '';
@@ -1571,41 +1671,94 @@
   // Master your Mind
   var mFilter = 'all', mOpen = {};
   var mTL = new Timeline($('m-scroll'), $('m-tl'), null, function (key) { mOpen[key] = true; dirty.mind = 1; renderMind(); });
-  $('m-tl').classList.add('lav');
-  function renderChips() {
-    var html = '<button type="button" class="chip" style="--c:#C8BBFF" data-kind="all" aria-pressed="' + (mFilter === 'all') + '"><i></i>All</button>';
-    var kinds = KIND_ORDER.concat(live(DB.mind).some(function (m) { return m.kind === 'angry'; }) ? ['angry'] : []);
-    kinds.forEach(function (k) {
-      html += '<button type="button" class="chip" style="--c:' + KINDS[k].color + '" data-kind="' + k + '" aria-pressed="' + (mFilter === k) + '"><i></i>' + KINDS[k].label + '</button>';
-    });
-    $('m-chips').innerHTML = html;
+  // Every kind is a star (version 30) in a row that scrolls sideways, so it can hold as many kinds as there are. A star
+  // grows with how often its kind came up in the last seven days. The words under the row say what the week held.
+  function weekOf(kind) {
+    var since = startOfDay(new Date()); since.setDate(since.getDate() - 6);
+    return live(DB.mind).filter(function (m) { return new Date(m.at) >= since && (!kind || m.kind === kind); });
   }
-  // Tapping a category (version 26): its colour washes out from the chip across the screen, the line takes its
-  // colour, and its entries rise in along the line behind a comet of light.
+  function renderChips() {
+    var kinds = ['all'].concat(KIND_ORDER, live(DB.mind).some(function (m) { return m.kind === 'angry'; }) ? ['angry'] : []), n = {};
+    weekOf().forEach(function (m) { n[m.kind] = (n[m.kind] || 0) + 1; });
+    var x = $('m-chips').scrollLeft;
+    $('m-chips').classList.toggle('picked', mFilter !== 'all');
+    $('m-chips').innerHTML = kinds.map(function (k) {
+      var c = k === 'all' ? 0 : n[k] || 0, name = k === 'all' ? 'All' : k === 'others' ? 'Others' : KINDS[k].label;
+      return '<button type="button" class="kst' + (k !== 'all' && !c ? ' none' : '') + '" style="--c:' + (k === 'all' ? '#F6D58A' : KINDS[k].color) + ';--k:' + (k === 'all' ? 0.74 : [0.52, 0.64, 0.74, 0.84, 0.92, 1][Math.min(5, c)]) + '" data-kind="' + k + '" aria-pressed="' + (mFilter === k) + '"' + (k === 'all' ? '' : ' aria-label="' + esc(KINDS[k].label) + ', ' + (c ? times(c) : 'not') + ' this week"') + '><span class="kst-star" aria-hidden="true"></span><span>' + esc(name) + '</span></button>';
+    }).join('');
+    $('m-chips').scrollLeft = x;
+    placeGlow(false);
+  }
+  // the glow behind the picked star glides to it as the row brings it towards the middle
+  function placeGlow(smooth) {
+    var row = $('m-chips'), g = $('m-glow'), b = row.querySelector('[data-kind="' + mFilter + '"]');
+    if (!b || !row.clientWidth) { return; }
+    var to = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, b.offsetLeft + b.offsetWidth / 2 - row.clientWidth / 2));
+    if (smooth && !reduceMotion && row.scrollTo) { row.scrollTo({ left: to, behavior: 'smooth' }); } else { to = row.scrollLeft; }
+    var top = mFilter === 'all' ? topKinds()[0] : mFilter;
+    g.style.setProperty('--c', top && KINDS[top] ? KINDS[top].color : '#F6D58A');
+    g.style.transform = 'translate(' + Math.round(mFilter === 'all' ? row.clientWidth / 2 : b.offsetLeft + b.offsetWidth / 2 - to) + 'px,' + Math.round(row.offsetTop + 36) + 'px)';
+  }
+  function topKinds() {
+    var n = {}, best = 0;
+    weekOf().forEach(function (m) { if (m.kind !== 'others') { n[m.kind] = (n[m.kind] || 0) + 1; best = Math.max(best, n[m.kind]); } });
+    return HARD.filter(function (k) { return best && n[k] === best; });
+  }
+  function mindWords() {
+    var all = live(DB.mind), wk = weekOf(mFilter === 'all' ? '' : mFilter), say, sub;
+    if (!all.length) { return ['Nothing here yet.', '']; }
+    if (mFilter === 'all') {
+      var top = topKinds(), n = top.length ? weekOf(top[0]).length : 0, kind = weekOf('others').length;
+      if (!wk.length) { return ['A quiet week.', 'Nothing logged in the last seven days.']; }
+      if (!top.length) { return ['All kindness.', capital(times(kind)) + ' in the last seven days.']; }
+      say = top.length > 2 ? 'A bit of everything.' : capital(listOf(top.map(function (k) { return KINDS[k].short; }))) + ' came up most.';
+      return [say, capital(times(n)) + (top.length > 1 ? ' each' : '') + ' in the last seven days.'];
+    }
+    var K = KINDS[mFilter], seen = {}, days = [];
+    wk.sort(function (a, b) { return ms(b.at) - ms(a.at); }).forEach(function (m) { var i = dayInfo(new Date(m.at), 1, 'x').title; if (!seen[i]) { seen[i] = 1; days.push(days.length && (i === 'Today' || i === 'Yesterday') ? i.toLowerCase() : i); } });
+    if (wk.length) { return [K.label + ', ' + times(wk.length) + '.', listOf(days) + '.']; }
+    var last = all.filter(function (m) { return m.kind === mFilter; }).sort(function (a, b) { return ms(b.at) - ms(a.at); })[0];
+    if (!last) { return [mFilter === 'others' ? 'No one yet.' : 'No ' + K.short + ' logged.', '']; }
+    var d = new Date(last.at);
+    return [mFilter === 'others' ? 'No one this week.' : 'No ' + K.short + ' this week.', 'Last on ' + MONTHS[d.getMonth()] + ' ' + d.getDate() + '.'];
+  }
+  // Tapping a kind (version 26): its colour washes out from the star across the screen, the line takes its
+  // colour, and its entries rise in along the line behind a comet of light. Tapping it again goes back to all of them.
   $('m-chips').addEventListener('click', function (e) {
     var b = e.target.closest('[data-kind]');
     if (!b) { return; }
     var k = b.getAttribute('data-kind');
-    if (k === mFilter) { return; }
+    if (k === mFilter) { if (k === 'all') { return; } k = 'all'; }
     var r = b.getBoundingClientRect();
     mFilter = k;
     renderMind();
     $('m-scroll').scrollTop = 0;
     mTL.update();
+    placeGlow(true);
     flashKind(r, k);
+    rise($('m-say'), 120, 12); rise($('m-sub'), 220, 8);
     mTL.intro(240);
   });
+  // Opening Master your Mind: the stars come out one after another, then the words
+  function playKinds(delay) {
+    Array.prototype.forEach.call($('m-chips').querySelectorAll('.kst'), function (b, i) {
+      var st = b.querySelector('.kst-star'), k = b.style.getPropertyValue('--k') || 1;
+      move(st, [{ opacity: 0, transform: 'scale(0) rotate(-60deg)' }, { opacity: 1, transform: 'scale(' + (k * 1.4).toFixed(2) + ') rotate(0deg)', offset: 0.5 }, { opacity: 1, transform: 'scale(' + k + ')' }], { duration: 560, delay: delay + i * 65 });
+      move(b.lastChild, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: delay + i * 65 + 160 });
+    });
+    rise($('m-say'), delay + 260, 14); rise($('m-sub'), delay + 380, 8);
+  }
   function flashKind(r, k) {
-    var w = $('m-wash'), page = $('page-mind'), c = KINDS[k] ? KINDS[k].color : '#C8BBFF';
+    var w = $('m-wash'), page = $('page-mind'), c = KINDS[k] ? KINDS[k].color : '#F6D58A';
     if (!canMove(w)) { return; }
     var pr = page.getBoundingClientRect();
     w.style.left = (r.left - pr.left + r.width / 2 - 60).toFixed(0) + 'px'; w.style.top = (r.top - pr.top + r.height / 2 - 60).toFixed(0) + 'px';
     w.style.background = 'radial-gradient(circle, ' + c + '5C 0%, ' + c + '26 40%, transparent 70%)';
     w.getAnimations().forEach(function (a) { a.cancel(); });
     move(w, [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'scale(3)', offset: 0.3 }, { opacity: 0, transform: 'scale(9)' }], { duration: 1100, fill: 'none' });
-    move($('m-chips').querySelector('[data-kind="' + k + '"]'), [{ transform: 'scale(.92)' }, { transform: 'scale(1.04)', offset: 0.5 }, { transform: 'none' }], { duration: 360, fill: 'none' });
+    move($('m-chips').querySelector('[data-kind="' + k + '"] .kst-star'), [{ transform: 'scale(.4) rotate(-90deg)' }, { transform: 'scale(1.5) rotate(0deg)', offset: 0.45 }, { transform: 'scale(1)' }], { duration: 620, fill: 'none' });
   }
-  // the line and its light take the category's colour (lavender for All)
+  // the line and its light take the category's colour (gold for All)
   function tintMindLine() {
     var tl = $('m-tl'), c = mFilter !== 'all' && KINDS[mFilter] ? KINDS[mFilter].color : '';
     if (!c) { ['--lit', '--lit-soft', '--head', '--head-glow'].forEach(function (p) { tl.style.removeProperty(p); }); return; }
@@ -1615,23 +1768,24 @@
   function renderMind() {
     renderChips();
     tintMindLine();
+    var said = mindWords();
+    $('m-say').textContent = said[0]; $('m-sub').textContent = said[1];
 
     var list = live(DB.mind).filter(function (m) { return mFilter === 'all' || m.kind === mFilter; });
     var groups = groupByDay(list);
     if (!groups.length) {
-      var msg = mFilter === 'all' ? 'When something pulls you off course, or you do something kind for someone, log it here.' : 'Nothing logged as ' + KINDS[mFilter].label.toLowerCase() + ' yet.';
-      mTL.render('<div class="empty"><p>' + esc(msg) + '</p><button type="button" class="pill-btn" data-add="1">Add an entry</button></div>');
+      var msg = mFilter === 'all' ? 'When something pulls you off course, or you do something kind for someone, log it here.' : 'When it comes up, write it down and it lands here.';
+      mTL.render('<div class="empty"><p>' + esc(msg) + '</p><button type="button" class="pill-btn"' + (mFilter === 'all' ? '' : ' style="--b:' + KINDS[mFilter].color + '"') + ' data-add="1">Add an entry</button></div>');
       return;
     }
     var html = '';
     groups.forEach(function (g) {
       var info = dayInfo(g.date, g.items.length, 'entry');
-      info.sub = info.sub.replace('entrys', 'entries');
       html += '<div class="tl-day" data-node data-day="' + g.key + '" data-label=""><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         var k = KINDS[m.kind] || KINDS.others;
-        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit or share" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta"><b>' + esc(k.label) + '</b>· ' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
+        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit or share" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + (mFilter === 'all' ? '<b>' + esc(k.label) + '</b>, ' : '') + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -1647,6 +1801,7 @@
     });
     $('mind-kinds').innerHTML = html;
     $('mind-text').placeholder = KINDS[mindKind].ask;
+    $('sheet-mind').style.setProperty('--c', KINDS[mindKind].color); $('mind-save').style.setProperty('--b', KINDS[mindKind].color);
   }
   function openMindSheet() {
     mindKind = mFilter !== 'all' ? mFilter : 'others';
@@ -1897,7 +2052,7 @@
     var page = el.closest('.page');
     if (!page || !canMove(el)) { return false; }
     var meta = el.querySelector('.tl-meta'), p = el.querySelector('.tl-body p'), dot = el.querySelector('.tl-dot'), body = el.querySelector('.tl-body');
-    var c = (getComputedStyle(el).getPropertyValue('--c') || '').trim() || '#EEC56C';
+    var c = (getComputedStyle(el).getPropertyValue('--c') || '').trim() || '#F6D58A';
     move(meta, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-12px)' }], { duration: 520, fill: 'forwards' });
     move(p, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-16px)' }], { duration: 620, delay: 20, fill: 'forwards' });
     move(dot, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 1, transform: 'scale(1.6)', offset: 0.25 }, { opacity: 0, transform: 'scale(.1)' }], { duration: 560, fill: 'forwards' });
@@ -2086,7 +2241,7 @@
       var bloom = x.createRadialGradient(CX + 4.8, CY - 4.8, 0, CX + 4.8, CY - 4.8, 40.8);
       bloom.addColorStop(0, rgba(P.hi, SH.dark ? 0.45 : 0.75)); bloom.addColorStop(0.4, rgba(P.line, 0.25)); bloom.addColorStop(1, rgba(P.line, 0));
       dot(CX + 4.8, CY - 4.8, 40.8, bloom);
-      dot(CX + 4.8, CY - 4.8, 3.6, P.star);
+      starOn(x, CX + 4.8, CY - 4.8, 13, P.star);
       var mx = function (v) { return right ? 360 - v : v; }, my = function (v) { return top ? 640 - v : v; };
       grow(mx(0), my(Y0 - 8), mx(XE + 6), my(640));
       grow(mx(0), my(640 - rr), mx(rr), my(640));
@@ -2116,14 +2271,14 @@
       x.save(); x.shadowColor = rgba(P.line, SH.dark ? 0.35 : 0.55); x.shadowBlur = 7 * S; x.fillStyle = gl; x.fillRect(180 - lw / 2, ly - 1.2, lw, 2.4); x.restore();
       var pg = x.createRadialGradient(180, ly, 0, 180, ly, 14);
       pg.addColorStop(0, rgba(P.hi, SH.dark ? 0.5 : 0.9)); pg.addColorStop(0.45, rgba(P.line, 0.3)); pg.addColorStop(1, rgba(P.line, 0));
-      dot(180, ly, 14, pg); dot(180, ly, 5.4, P.star);
+      dot(180, ly, 14, pg); starOn(x, 180, ly, 12, P.star);
       y += lineH;
     } else { y += 3.6; }
     y += gap;
     // the footer: the day's balance (a switch), the Still mark and the day
     var parts = [], small = '400 13.2px "Roboto Flex", system-ui, sans-serif', bold = '600 13.2px "Roboto Flex", system-ui, sans-serif', serif = '400 15.6px Newsreader, Georgia, serif', soft = P.soft;
-    if (SH.bal) { parts.push({ t: 'Future ', f: small, c: soft }, { t: String(e.future), f: bold, c: P.fut }, { t: ' · Past ', f: small, c: soft }, { t: String(e.past), f: bold, c: P.past }, { t: ' · ', f: small, c: soft }); }
-    parts.push({ t: 'Still', f: serif, c: P.text }, { t: ' · Day ' + e.dayN, f: small, c: soft });
+    if (SH.bal) { parts.push({ t: 'Future ', f: small, c: soft }, { t: String(e.future), f: bold, c: P.fut }, { t: ', past ', f: small, c: soft }, { t: String(e.past), f: bold, c: P.past }, { t: '    ', f: small, c: soft }); }
+    parts.push({ t: 'Still', f: serif, c: P.text }, { t: ', day ' + e.dayN, f: small, c: soft });
     var fw = parts.reduce(function (n, q) { x.font = q.f; return n + x.measureText(q.t).width; }, 0);
     var fx = mid ? 180 - fw / 2 : right ? tx - fw : tx;
     x.textAlign = 'left';
@@ -2157,30 +2312,29 @@
     var e = SH.e = shareEntry();
     if (!e) { closeSheet('sheet-share'); return; }
     var sheet = $('sheet-share');
-    sheet.style.setProperty('--shc', e.line);
-    $('sh-sub').textContent = SH.photo ? 'Your photo, with the words where you pick.' : 'A see-through sticker. Lay it over any photo in your story.';
+    sheet.style.setProperty('--c', e.line); $('sh-go').style.setProperty('--b', e.line);
+    $('sh-sub').textContent = SH.photo ? 'Tap a spot on the photo to move your words.' : 'Tap a spot to move your words. The rest is see-through.';
     Array.prototype.forEach.call($('sh-corners').children, function (b) { b.setAttribute('aria-checked', String(b.getAttribute('data-c') === SH.corner)); b.tabIndex = b.getAttribute('data-c') === SH.corner ? 0 : -1; });
-    $('sh-spot-name').textContent = SPOTS[SH.corner] || SPOTS.bl;
     $('sh-bal').setAttribute('aria-checked', SH.bal ? 'true' : 'false');
     $('sh-dark').setAttribute('aria-checked', SH.dark ? 'true' : 'false');
-    $('sh-dark-sub').textContent = SH.photo && !SH.darkSet ? (SH.dark ? 'On, because your photo is bright there' : 'For bright photos') : 'For bright photos';
+    var auto = !!(SH.photo && !SH.darkSet && SH.dark);
+    $('sh-dark-sub').textContent = auto ? 'On, because your photo is bright there' : ''; $('sh-dark-sub').hidden = !auto;
     $('sh-bal-sub').textContent = 'Future ' + e.future + ' · Past ' + e.past;
     var changed = e.text !== e.orig || e.label !== e.defLabel;
     $('sh-words-btn').setAttribute('aria-expanded', SH.words ? 'true' : 'false');
-    $('sh-words-sub').textContent = changed ? 'Changed for sharing. Your journal stays as it is.' : 'The top line and your words. Your journal stays as it is.';
+    $('sh-words-sub').textContent = SH.words ? 'Done' : changed ? 'Changed' : 'Change them';
     $('sh-words').hidden = !SH.words;
     $('sh-words').style.setProperty('--c', e.line);
     if (SH.words) {
       var ideas = tagIdeas(e.kind, e.today), cur = e.label, sig = ideas.join('|');
       if ($('sh-tags').getAttribute('data-sig') !== sig) {
         $('sh-tags').setAttribute('data-sig', sig);
-        $('sh-tags').innerHTML = ideas.map(function (t) { return '<button type="button" class="chip" data-tag="' + esc(t) + '" aria-pressed="false">' + (t ? esc(t) : 'No top line') + '</button>'; }).join('');
+        $('sh-tags').innerHTML = ideas.map(function (t) { return '<button type="button" class="chip" data-tag="' + esc(t) + '" aria-pressed="false"><i></i>' + (t ? esc(t) : 'No top line') + '</button>'; }).join('');
       }
       Array.prototype.forEach.call($('sh-tags').children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-tag') === cur)); });
       $('sh-words-reset').hidden = !changed;
     }
-    $('sh-photo-title').textContent = SH.photo ? 'Change the photo' : 'Add your photo';
-    $('sh-photo-sub').textContent = SH.photo ? 'Shared as one picture' : 'Or share the see-through sticker on its own';
+    $('sh-photo-sub').textContent = SH.photo ? 'Change it' : 'Add one';
     $('sh-photo-x').hidden = !SH.photo;
     $('sh-preview').classList.toggle('has-photo', !!SH.photo);
     $('sh-preview').classList.toggle('ink', !!SH.dark);
@@ -2336,30 +2490,25 @@
   });
 
   // Meditate
-  // the moon: lit from the right, filling from a thin crescent to full over a session
-  var MOON = { cx: 120, cy: 120, r: 84, ring: 110 };
+  // the moon: lit from the left like every moon in Still, filling from a thin crescent to full over a session
+  var MOON = { cx: 120, cy: 120, ring: 110 };
   (function buildTicks() {
     var h = '';
     for (var i = 0; i < 60; i++) {
       var a = -Math.PI / 2 + i * Math.PI / 30, big = i % 5 === 0, r1 = MOON.ring - 2, r2 = r1 - (big ? 8 : 4.5);
-      h += '<line class="mtick' + (big ? ' big' : '') + '" stroke-width="' + (big ? 1.1 : 0.7) + '" x1="' + (MOON.cx + r1 * Math.cos(a)).toFixed(2) + '" y1="' + (MOON.cy + r1 * Math.sin(a)).toFixed(2) + '" x2="' + (MOON.cx + r2 * Math.cos(a)).toFixed(2) + '" y2="' + (MOON.cy + r2 * Math.sin(a)).toFixed(2) + '"/>';
+      h += '<line class="mtick' + (big ? ' big' : '') + '" stroke-width="' + (big ? 1.4 : 1) + '" x1="' + (MOON.cx + r1 * Math.cos(a)).toFixed(2) + '" y1="' + (MOON.cy + r1 * Math.sin(a)).toFixed(2) + '" x2="' + (MOON.cx + r2 * Math.cos(a)).toFixed(2) + '" y2="' + (MOON.cy + r2 * Math.sin(a)).toFixed(2) + '"/>';
     }
     $('d-ticks').innerHTML = h;
   })();
   var tickEls = $('d-ticks').querySelectorAll('.mtick'), ticksLit = -1;
-  function shadePath(f) {
-    var cx = MOON.cx, cy = MOON.cy, R = MOON.r;
-    if (f >= 0.999) { return 'M0 0'; }
-    var full = 'M' + cx + ' ' + (cy - R) + ' A' + R + ' ' + R + ' 0 1 1 ' + cx + ' ' + (cy + R) + ' A' + R + ' ' + R + ' 0 1 1 ' + cx + ' ' + (cy - R) + 'Z';
-    if (f <= 0.001) { return full; }
-    var rx = (Math.abs(1 - 2 * f) * R).toFixed(2), sw = f < 0.5 ? 0 : 1;
-    return 'M' + cx + ' ' + (cy - R) + ' A' + R + ' ' + R + ' 0 0 0 ' + cx + ' ' + (cy + R) + ' A' + rx + ' ' + R + ' 0 0 ' + sw + ' ' + cx + ' ' + (cy - R) + 'Z';
-  }
-  // f: how much of the moon is lit; p: how far through the session (moves the gold sun and lights the marks)
+  // f: how much of the moon is lit; p: how far through the session (moves the star round the ring and lights the marks)
   function paintMoon(f, p) {
-    $('d-shade').setAttribute('d', shadePath(f));
-    var a = -Math.PI / 2 + p * Math.PI * 2, x = (MOON.cx + MOON.ring * Math.cos(a)).toFixed(2), y = (MOON.cy + MOON.ring * Math.sin(a)).toFixed(2);
-    $('d-sun').setAttribute('cx', x); $('d-sun').setAttribute('cy', y); $('d-sun-ring').setAttribute('cx', x); $('d-sun-ring').setAttribute('cy', y);
+    var mx = $('d-moon').firstChild;
+    if (!mx) { $('d-moon').innerHTML = moonHtml(f, 128); mx = $('d-moon').firstChild; }
+    mx.querySelector('path').setAttribute('d', moonDark(f, 'r'));
+    mx.style.setProperty('--mg', moonGlow(f));
+    var a = -Math.PI / 2 + p * Math.PI * 2;
+    $('d-sun').setAttribute('transform', 'translate(' + (MOON.cx + MOON.ring * Math.cos(a)).toFixed(2) + ' ' + (MOON.cy + MOON.ring * Math.sin(a)).toFixed(2) + ')');
     var n = Math.min(60, Math.floor(p * 60 + 0.0001));
     if (n !== ticksLit) { for (var i = 0; i < tickEls.length; i++) { tickEls[i].classList.toggle('on', i < n); } ticksLit = n; }
   }
@@ -2383,8 +2532,8 @@
   if (MIN_OPTS.indexOf(med.mins) < 0) { med.mins = 10; }
   function saveMed() { try { localStorage.setItem('still2-meditate', JSON.stringify({ mins: med.mins, sound: med.sound, bell: med.bell, vol: med.vol })); } catch (e) {} }
 
-  // the minute wheel sits inside the circle: swipe up or down, the middle number is the one you get
-  var wheel = $('d-wheel'), ITEM = 38, wheelIdx = MIN_OPTS.indexOf(med.mins), wheelSettle = null, wheelTick = false;
+  // the minute wheel sits under the moon: swipe up or down, the middle number is the one you get
+  var wheel = $('d-wheel'), ITEM = 42, wheelIdx = MIN_OPTS.indexOf(med.mins), wheelSettle = null, wheelTick = false;
   wheel.innerHTML = '<div class="wheel-row">' + MIN_OPTS.map(function (m, i) { return '<button type="button" class="wheel-item" data-i="' + i + '" aria-label="' + plural(m, 'minute') + '" aria-pressed="false" tabindex="-1">' + m + '</button>'; }).join('') + '</div>';
   var wheelItems = wheel.querySelectorAll('.wheel-item');
   function paintWheel() {
@@ -2392,8 +2541,8 @@
     var lo = Math.max(0, Math.floor(c) - 3), hi = Math.min(wheelItems.length - 1, Math.ceil(c) + 3);
     for (var i = lo; i <= hi; i++) {
       var d = Math.min(1.6, Math.abs(i - c));
-      wheelItems[i].style.transform = 'scale(' + (1 - d * 0.36).toFixed(3) + ')';
-      wheelItems[i].style.opacity = Math.max(0.12, 1 - d * 0.62).toFixed(3);
+      wheelItems[i].style.transform = 'scale(' + Math.max(0.3, 1 - d * 0.7).toFixed(3) + ')';
+      wheelItems[i].style.opacity = Math.max(0.12, 1 - d * 0.5).toFixed(3);
     }
   }
   function setWheelIdx(i, quiet) {
@@ -2433,7 +2582,7 @@
     $('d-bell-val').textContent = med.bell;
     $('d-vol').value = med.vol;
     $('d-vol').style.setProperty('--v', med.vol + '%');
-    $('d-run').textContent = med.running ? 'End' : 'Begin';
+    $('d-run').textContent = med.running ? 'End early' : 'Begin';
     $('d-run').classList.toggle('running', med.running);
     $('d-shape').classList.toggle('breathing', med.running);
     setWheelIdx(MIN_OPTS.indexOf(med.mins), true);
@@ -2548,7 +2697,7 @@
     $('pick-title').textContent = kind === 'sound' ? 'Sound while you sit' : 'Bell at the end';
     $('pick-list').innerHTML = list.map(function (name) {
       var on = name === cur;
-      return '<button type="button" class="pick-row" role="radio" aria-checked="' + on + '" data-name="' + esc(name) + '"><span>' + esc(name) + '</span><span class="msr pick-check" aria-hidden="true">' + iconSvg('check') + '</span></button>';
+      return '<button type="button" class="pick-row" role="radio" aria-checked="' + on + '" data-name="' + esc(name) + '"><span class="pick-star" aria-hidden="true"></span><span>' + esc(name) + '</span></button>';
     }).join('');
     openSheet('sheet-pick');
   }
@@ -2604,7 +2753,7 @@
     app.classList.remove('focus');
     if (!fromBack) { popLayer(); }
     paintMed();
-    $('d-sub').textContent = done ? 'Full moon. Well sat.' : (med.mins === 1 ? 'minute' : 'minutes');
+    $('d-sub').textContent = med.mins === 1 ? 'minute' : 'minutes';
     $('d-clock').textContent = done ? '0:00' : med.mins + ':00';
     paintMoon(done ? 1 : IDLE_PHASE, done ? 1 : 0);
     if (done) { stillness(med.mins); }
@@ -2621,11 +2770,11 @@
     $('d-cele-t').textContent = (mins === 1 ? '1 minute' : mins + ' minutes') + ' of stillness.';
     $('d-cele-s').textContent = sessions === 1 ? 'Your first sit.' : hours > Math.floor(before / 60) ? (hours === 1 ? 'That makes your first full hour.' : 'That makes ' + hours + ' hours of stillness.') : 'Full moon. Well sat.';
     var c = $('d-cele'), box = c.parentNode;
-    c.hidden = false; box.classList.add('cele');
+    c.hidden = false; box.classList.add('sat');
     if (canMove(c)) {
       Array.prototype.forEach.call(tickEls, function (t, i) { move(t, [{ opacity: 0.2 }, { opacity: 1, offset: 0.6 }, { opacity: 0.9 }], { duration: 360, delay: 150 + i * 13, easing: 'ease', fill: 'backwards' }); });
       move($('d-wave'), [{ opacity: 0.9, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.7)' }], { duration: 1200, delay: 950, easing: 'cubic-bezier(0, 0, .3, 1)', fill: 'none' });
-      move(document.querySelector('#d-shape .moon-body'), [{ transform: 'scale(1)' }, { transform: 'scale(1.05)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 800, delay: 900, fill: 'none' });
+      move($('d-moon').firstChild, [{ transform: 'scale(1)' }, { transform: 'scale(1.05)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 800, delay: 900, fill: 'none' });
       rise($('d-cele-t'), 1250, 12); rise($('d-cele-s'), 1400, 8);
     }
     clearTimeout(stillTimer);
@@ -2635,7 +2784,7 @@
     clearTimeout(stillTimer);
     var c = $('d-cele');
     if (c.hidden) { return; }
-    c.hidden = true; c.parentNode.classList.remove('cele');
+    c.hidden = true; c.parentNode.classList.remove('sat');
   }
   $('d-run').addEventListener('click', function () {
     if (med.running) { finishMed(false); return; }
@@ -2655,91 +2804,132 @@
     if (document.visibilityState === 'visible' && med.running && !med.lock) { keepAwake(); }
   });
 
-  // Patterns
+  // Patterns (version 30). On top, the last seven days as moons (each lit by that day's share of choosing the future) and
+  // the days won; then the figures; then what came up, two ways to look at it: By day (a star for every kind and day, bigger
+  // the more there were) and Totals (a line of light per kind with its star at the head). The choice stays on the phone.
+  var PV_KEY = 'still2-pattern-view', patView = 'days';
+  try { if (localStorage.getItem(PV_KEY) === 'totals') { patView = 'totals'; } } catch (e) {}
+  function weekDays() {
+    var out = [], t = startOfDay(new Date());
+    for (var i = 6; i >= 0; i--) { var d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - i); out.push({ date: d, key: dayKey(d), c: dayCounts(d), today: !i }); }
+    return out;
+  }
+  function weekRow(days, moonOf, size, label) {
+    return '<div class="lw" role="img" aria-label="' + esc(label) + '">' + days.map(function (d) {
+      var m = moonOf(d);
+      return '<span class="lw-day' + (d.today ? ' today' : '') + '">' + (m ? moonHtml(share01(m[0], m[1]), size) : '<span class="lw-none"></span>') + '<span class="lw-d">' + WEEKDAYS[d.date.getDay()].slice(0, 3) + '</span></span>';
+    }).join('') + '</div>';
+  }
   function renderPatterns() {
     if (barsIO) { barsIO.disconnect(); barsIO = null; }
-    var since = startOfDay(new Date()); since.setDate(since.getDate() - 6);
-    var c = {}, days = {};
-    COUNT_KINDS.forEach(function (k) { c[k] = 0; });
-    function bump(k, at, val) { var key = dayKey(new Date(at)); days[key] = days[key] || { good: 0, hard: 0 }; days[key][val]++; }
-    live(DB.moments).forEach(function (m) { if (new Date(m.at) >= since) { c.gratitude++; bump('gratitude', m.at, 'good'); } });
-    live(DB.mind).forEach(function (m) { if (new Date(m.at) >= since && c[m.kind] != null) { c[m.kind]++; bump(m.kind, m.at, m.kind === 'others' ? 'good' : 'hard'); } });
-    var rows = [['Gratitude', c.gratitude, '#EEC56C'], ['Thinking of others', c.others, '#7DDBA8']].concat(HARD.filter(function (k) { return k !== 'angry' || c.angry; }).map(function (k) { return [KINDS[k].label, c[k], KINDS[k].color]; }));
-    var none = rows.filter(function (r) { return !r[1]; }).map(function (r) { return r[0]; });
-    rows = rows.filter(function (r) { return r[1]; });
-    var max = Math.max.apply(null, rows.map(function (r) { return r[1]; }).concat([1]));
-    var logged = Object.keys(days), won = logged.filter(function (k) { return days[k].good > days[k].hard; }).length;
-    var P = practiceStats();
-    $('p-sub').textContent = P.first ? 'Since ' + MONTHS[P.first.getMonth()] + ' ' + P.first.getDate() + (P.first.getFullYear() !== new Date().getFullYear() ? ', ' + P.first.getFullYear() : '') : 'Your practice';
-    var html = practiceHtml(P);
-    html += '<p class="pp-week">This week</p>';
-    html += '<section class="card"><h2>Days the future won</h2><p>' + (logged.length ? 'You chose the future more than you repeated the past on ' + won + ' of the ' + plural(logged.length, 'day') + ' you logged something this week.' : 'Log a few moments and this fills in.') + '</p></section>';
-    // the bars wait empty until you can see them, then fill (playBars); only when the screen has just opened
-    var wait = patAnim && rows.length && canMove($('p-body')) && 'IntersectionObserver' in window;
-    html += '<section class="card pp-bars' + (wait ? ' wait' : '') + '"><h2>What you logged</h2>' + rows.map(function (r) {
-      return '<div class="stat" style="--c:' + r[2] + '"><div class="stat-top"><span>' + esc(r[0]) + '</span><span class="stat-n" data-to="' + r[1] + '">' + plural(wait ? 0 : r[1], 'time') + '</span></div><div class="stat-bar"><i style="width:' + Math.round(r[1] / max * 100) + '%"></i></div></div>';
-    }).join('') + (!rows.length ? '<p>Nothing logged in the last seven days.</p>' : none.length ? '<p class="stat-none">None this week: ' + esc(none.join(', ')) + '</p>' : '') + '</section>';
-    html += '<section class="card"><span class="tag">Coming in the next build</span><h2>Talk it through</h2><p>A counsellor that reads what keeps showing up in your entries and helps you work through it. It will listen and reflect back; it will not replace a therapist.</p></section>';
+    var W = weekDays(), P = practiceStats(), html;
+    var logged = W.filter(function (d) { return d.c.future + d.c.past; }), won = logged.filter(function (d) { return d.c.future > d.c.past; }), lost = logged.filter(function (d) { return d.c.future < d.c.past; }), even = logged.length - won.length - lost.length;
+    var name = function (d) { return d.today ? 'Today' : WEEKDAYS[d.date.getDay()]; };
+    var say = !logged.length ? 'Nothing logged yet.' : !won.length ? 'No days won yet.' : capital(words(won.length)) + (won.length === 1 ? ' day won.' : ' days won.');
+    var sub = !logged.length ? 'Write a few moments and this week fills in.' : won.length === logged.length ? (won.length === 7 ? 'The whole week went to the future.' : 'Every day you wrote on this week went to the future.') :
+      lost.length && lost.length < 3 ? listOf(lost.map(name)) + ' went to the past' + (won.length ? '. The rest of the week went to the future.' : '.') :
+      even && !lost.length ? 'The other ' + (even === 1 ? 'day was' : words(even) + ' were') + ' even.' : 'A day is won when choosing the future beats repeating the past.';
+    html = weekRow(W, function (d) { return d.c.future + d.c.past ? [d.c.future, d.c.past] : null; }, 36, 'The last seven days: ' + W.map(function (d) { return name(d) + (d.c.future + d.c.past ? ' ' + d.c.future + ' to ' + d.c.past : ' nothing logged'); }).join('; ')) +
+      '<p class="say">' + esc(say) + '</p><p class="say-sub">' + esc(sub) + '</p>';
+    var fig = function (n, t) { return '<div class="pp-fig"><b>' + n + '</b><span>' + esc(t) + '</span></div>'; };
+    html += '<div class="pp-figs">' + fig(P.streak, (P.streak === 1 ? 'day in a row' : 'days in a row') + (P.streak && P.streak >= P.best ? ', your longest yet' : P.best ? '. Your longest is ' + P.best : '')) +
+      fig(P.won, (P.won === 1 ? 'day won' : 'days won') + (P.logged ? ', of the ' + P.logged + ' you’ve logged' : '')) +
+      fig(P.three, (P.three === 1 ? 'day' : 'days') + ' that reached three gratitudes') + '</div>';
+    html += '<h2 class="pp-h">What came up this week</h2><div class="pp-tabs" role="group" aria-label="Show it">' + [['days', 'By day'], ['totals', 'Totals']].map(function (v) { return '<button type="button" class="chip" data-view="' + v[0] + '" aria-pressed="' + (patView === v[0]) + '"><i></i>' + v[1] + '</button>'; }).join('') + '</div><div id="p-week" style="align-self:stretch"></div>';
+    html += '<h2 class="pp-h">Talk it through</h2><p class="pp-p">A counsellor that reads what keeps showing up and helps you work through it. It will listen and reflect back. It won’t replace a therapist. Coming in a later build.</p>';
     $('p-body').innerHTML = html;
+    paintWeek(patAnim);
     if (patAnim) { patAnim = false; playPatterns(patDelay); }
   }
-  // Opening Patterns (version 26): Days you won rises and counts up, the streak follows and its week's stars light in
-  // turn, then the three totals rise and count up, then the week below. The bars in What you logged fill slowly from
-  // empty, one after another, while their counts tick up, once you can see them.
+  function weekTotals() {
+    var W = weekDays(), kinds = ['gratitude'].concat(KIND_ORDER);
+    if (W.some(function (d) { return d.c.angry; })) { kinds.push('angry'); }
+    return kinds.map(function (k) { return { k: k, name: k === 'others' ? 'Others' : KINDS[k].label, c: KINDS[k].color, days: W.map(function (d) { return d.c[k] || 0; }), n: W.reduce(function (n, d) { return n + (d.c[k] || 0); }, 0) }; });
+  }
+  // wait: true when it should start dark and fill in once you can see it
+  function paintWeek(wait) {
+    var box = $('p-week'), rows = weekTotals(), W = weekDays(), html;
+    if (!box) { return; }
+    wait = wait && canMove(box) && 'IntersectionObserver' in window;
+    if (patView === 'days') {
+      html = '<div class="pg" role="img" aria-label="' + esc(rows.map(function (r) { return r.name + ' ' + (r.n ? times(r.n) : 'not at all'); }).join('; ')) + '"><span></span>' + W.map(function (d) { return '<span class="pg-d' + (d.today ? ' today' : '') + '">' + WEEKDAYS[d.date.getDay()].charAt(0) + '</span>'; }).join('') + '<span></span>';
+      rows.forEach(function (r) {
+        html += '<span>' + esc(r.name) + '</span>' + r.days.map(function (n) { return '<span class="pg-c' + (n ? ' on' : '') + '"' + (n ? ' style="--c:' + r.c + ';--k:' + [0.6, 0.72, 0.84, 0.94, 1.04][Math.min(5, n) - 1] + '"><i></i>' : '>') + '</span>'; }).join('') + '<span class="pg-t" data-to="' + r.n + '">' + (wait ? 0 : r.n) + '</span>';
+      });
+      html += '</div>';
+    } else {
+      var some = rows.filter(function (r) { return r.n; }), none = rows.filter(function (r) { return !r.n; }), max = Math.max.apply(null, some.map(function (r) { return r.n; }).concat([1]));
+      html = some.length ? '<div class="pp-bars' + (wait ? ' wait' : '') + '">' + some.map(function (r) {
+        return '<div class="stat" style="--c:' + r.c + ';--w:' + Math.round(r.n / max * 100) + '%"><div class="stat-top"><span>' + esc(KINDS[r.k].label) + '</span><span class="stat-n" data-to="' + r.n + '">' + (wait ? 0 : r.n) + '</span></div><div class="stat-bar"><span class="stat-fill"></span><span class="stat-run"><i></i></span></div></div>';
+      }).join('') + '</div>' + (none.length ? '<p class="pp-none">None this week: ' + esc(listOf(none.map(function (r) { return r.name.toLowerCase(); }))) + '.</p>' : '') : '<p class="pp-none">Nothing logged in the last seven days.</p>';
+    }
+    box.innerHTML = html;
+    if (!wait) { return; }
+    if (patView === 'days') { Array.prototype.forEach.call(box.querySelectorAll('.pg-c i'), function (i) { i.style.opacity = 0; }); }
+    if (barsIO) { barsIO.disconnect(); }
+    barsIO = new IntersectionObserver(function (es) {
+      if (!es.some(function (x) { return x.isIntersecting; })) { return; }
+      barsIO.disconnect(); barsIO = null;
+      playPatWeek(Math.max(0, (box._at || 0) - performance.now()));
+    }, { threshold: 0.35 });
+    barsIO.observe(box.firstChild);
+  }
+  function playPatWeek(delay) {
+    var box = $('p-week');
+    if (patView === 'days') {
+      // the week lights up a column at a time, like dusk moving across the sky; each row's count ticks up with it
+      Array.prototype.forEach.call(box.querySelectorAll('.pg-c'), function (c, i) {
+        var star = c.querySelector('i');
+        if (!star) { return; }
+        var k = getComputedStyle(c).getPropertyValue('--k').trim() || '1', day = i % 7, row = Math.floor(i / 7);
+        star.style.opacity = '';
+        move(star, [{ opacity: 0, transform: 'scale(0) rotate(-80deg)' }, { opacity: 1, transform: 'scale(' + (k * 1.7).toFixed(2) + ') rotate(0deg)', offset: 0.42 }, { opacity: 1, transform: 'scale(' + k + ')' }], { duration: 640, delay: delay + day * 150 + row * 38 });
+      });
+      Array.prototype.forEach.call(box.querySelectorAll('.pg-t'), function (n, i) { var to = +n.getAttribute('data-to'); if (to) { countUp(n, to, delay + i * 38, 1150); } else { n.textContent = '0'; } });
+      return;
+    }
+    var card = box.querySelector('.pp-bars');
+    if (!card) { return; }
+    card.classList.remove('wait');
+    Array.prototype.forEach.call(card.querySelectorAll('.stat'), function (st, i) {
+      var at = delay + i * 170, ease = 'cubic-bezier(.25, .1, .2, 1)', run = st.querySelector('.stat-run'), n = st.querySelector('.stat-n');
+      move(st.querySelector('.stat-fill'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 1300, delay: at, easing: ease });
+      move(run, [{ opacity: 0, transform: 'translateX(-100%)' }, { opacity: 1, transform: 'translateX(-88%)', offset: 0.08 }, { opacity: 1, transform: 'none' }], { duration: 1300, delay: at, easing: ease });
+      move(run.firstChild, [{ transform: 'scale(1)' }, { transform: 'scale(1.7)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 480, delay: at + 1180, fill: 'none' });
+      countUp(n, +n.getAttribute('data-to'), at, 1300);
+    });
+  }
+  $('p-body').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-view]');
+    if (!b || b.getAttribute('data-view') === patView) { return; }
+    patView = b.getAttribute('data-view');
+    try { localStorage.setItem(PV_KEY, patView); } catch (err) {}
+    Array.prototype.forEach.call(b.parentNode.children, function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    paintWeek(true);
+  });
+  // Opening Patterns (versions 26 and 30): the week's moons rise one by one and wane to their phase, the words follow, the
+  // three figures count up, then the week below lights up once you can see it.
   var patAnim = false, patDelay = 0, barsIO = null;
   function playPatterns(delay) {
     var body = $('p-body');
     if (!canMove(body)) { return; }
-    var hero = body.querySelector('.pp-hero'), big = body.querySelector('.pp-big'), st = body.querySelector('.pp-streak');
-    move(hero, [{ opacity: 0, transform: 'translateY(26px)' }, { opacity: 1, transform: 'none' }], { duration: 620, delay: delay });
-    if (big) { countUp(big, parseInt(big.textContent, 10), delay + 80, 1000); }
-    move(st, [{ opacity: 0, transform: 'translateY(20px)' }, { opacity: 1, transform: 'none' }], { duration: 560, delay: delay + 400 });
-    if (st) { popStars(st.querySelector('.st-week'), delay + 560, 90); }
-    var cells = body.querySelectorAll('.pp-grid > div');
-    move(body.querySelector('.pp-grid'), [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: delay + 1000, easing: 'ease' });
-    Array.prototype.forEach.call(cells, function (d, i) {
-      rise(d, delay + 1000 + i * 120, 18);
-      var b = d.querySelector('b'); if (b) { countUp(b, parseInt(b.textContent, 10), delay + 1000 + i * 120, 700); }
+    playWeekMoons(body.querySelector('.lw'), delay);
+    rise(body.querySelector('.say'), delay + 620, 16); rise(body.querySelector('.say-sub'), delay + 740, 10);
+    Array.prototype.forEach.call(body.querySelectorAll('.pp-fig'), function (d, i) {
+      rise(d, delay + 860 + i * 130, 18);
+      var b = d.querySelector('b'); countUp(b, parseInt(b.textContent, 10), delay + 860 + i * 130, 800);
     });
-    var after = false, j = 0, at = delay + 1300;
-    Array.prototype.forEach.call(body.children, function (el) {
-      if (el.classList.contains('pp-grid')) { after = true; return; }
-      if (!after) { return; }
-      rise(el, at + j * 90, 14);
-      el._at = performance.now() + at + j * 90 + 220;
-      j++;
-    });
-    var bars = body.querySelector('.pp-bars.wait');
-    if (barsIO) { barsIO.disconnect(); barsIO = null; }
-    if (bars) {
-      barsIO = new IntersectionObserver(function (es) {
-        if (!es.some(function (x) { return x.isIntersecting; })) { return; }
-        barsIO.disconnect(); barsIO = null;
-        playBars(bars, Math.max(0, (bars._at || 0) - performance.now()));
-      }, { threshold: 0.5 });
-      barsIO.observe(bars);
-    }
+    var rest = Array.prototype.slice.call(body.children, 4);
+    rest.forEach(function (el, i) { rise(el, delay + 1260 + i * 80, 14); el._at = performance.now() + delay + 1260 + i * 80 + 120; });
   }
-  function playBars(card, delay) {
-    card.classList.remove('wait');
-    Array.prototype.forEach.call(card.querySelectorAll('.stat'), function (s, i) {
-      var at = delay + i * 170;
-      move(s.querySelector('.stat-bar i'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 1300, delay: at, easing: 'cubic-bezier(.25, .1, .2, 1)' });
-      var n = s.querySelector('.stat-n'), to = +n.getAttribute('data-to');
-      if (canMove(n)) { countUp(n, to, at, 1300, function (v) { return plural(v, 'time'); }); } else { n.textContent = plural(to, 'time'); }
+  // a row of small moons: each comes up full, then the shadow slides in to the day's phase
+  function playWeekMoons(row, delay) {
+    if (!row || !canMove(row)) { return; }
+    Array.prototype.forEach.call(row.children, function (d, i) {
+      var at = delay + i * 85, svg = d.querySelector('.moonx svg');
+      move(d, [{ opacity: 0, transform: 'translateY(16px) scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: at, easing: 'cubic-bezier(.2, 1.2, .4, 1)' });
+      if (svg) { move(svg, [{ transform: 'translateX(105%)' }, { transform: 'none' }], { duration: 760, delay: at + 200, easing: 'cubic-bezier(.3, 0, .2, 1)' }); }
     });
-  }
-  // the week's stars pop in, left to right; today's last and biggest, then its ring if the day is closed
-  function popStars(svg, delay, gap) {
-    if (!svg || !canMove(svg)) { return; }
-    var gs = svg.querySelectorAll('.ws');
-    move(svg.querySelector('.wl'), [{ opacity: 0 }, { opacity: 0.38 }], { duration: 600, delay: delay - 30 });
-    Array.prototype.forEach.call(gs, function (g, i) {
-      var last = i === gs.length - 1;
-      move(g, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(' + (last ? 2 : 1.6) + ')', offset: 0.45 }, { opacity: 1, transform: 'scale(1)' }], { duration: 480, delay: delay + i * gap });
-    });
-    var ring = svg.querySelector('.ws-ring');
-    if (ring) { move(ring, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.3)', offset: 0.5 }, { opacity: 1, transform: 'scale(1)' }], { duration: 520, delay: delay + (gs.length - 1) * gap + 160 }); }
   }
 
   // The practice in numbers (version 21), at the top of Patterns and in Settings. A day is won when it holds more
@@ -2772,16 +2962,6 @@
       if (k === end) { break; }
     }
     return best;
-  }
-  function practiceHtml(P) {
-    var st = P.st, closed = !!reviewFor(dayKey(st.today));
-    var html = '<section class="pp-hero" aria-label="Days you won"><p class="pp-label">Days you won</p><p class="pp-big">' + P.won + '</p><p class="pp-line">' +
-      (P.logged ? 'The future beat the past on ' + P.won + ' of the ' + plural(P.logged, 'day') + ' you logged.' : 'Write a few moments and this fills in. A day is won when choosing the future beats repeating the past.') + '</p></section>';
-    html += '<section class="pp-streak" aria-label="Your streak"><div class="pp-st-top"><span class="pp-st-num">' + (P.streak || '') + '</span><span class="pp-st-label">' + (P.streak ? (P.streak === 1 ? 'day in a row' : 'days in a row') : 'Start a streak') + '</span></div>' +
-      '<svg class="st-week pp-week-stars" width="132" height="30" viewBox="0 0 132 30" role="img" aria-label="' + esc(weekLabel(st)) + '">' + weekStarsSvg(st, closed) + '</svg>' +
-      '<p class="pp-st-note">' + esc(streakNote(st)) + '</p></section>';
-    html += '<div class="pp-grid"><div><b>' + P.logged + '</b><span>' + (P.logged === 1 ? 'day logged' : 'days logged') + '</span></div><div><b>' + P.best + '</b><span>best streak</span></div><div><b>' + P.three + '</b><span>' + (P.three === 1 ? 'day' : 'days') + ' with three gratitudes</span></div></div>';
-    return html;
   }
 
   /* ---------- Reflections (the nightly review) ---------- */
@@ -2854,125 +3034,55 @@
     persist(); keepStorage(); dirtyAll(); syncSoon(400);
   }
   function entryCount(n) { return n === 1 ? '1 entry' : n + ' entries'; }
-  // A small still moon for a night's balance (version 25, in place of the old split bar): lit on the left for the
-  // future's share, dark on the right for the past. Used in the Log, its week of moons and on the closed night.
-  function moonLit(frac) {
-    if (frac <= 0.001) { return ''; }
-    if (frac >= 0.999) { return 'M12 2 A10 10 0 1 1 11.99 2 Z'; }
-    var k = Math.abs(2 * frac - 1) * 10;
-    return 'M12 2 A10 10 0 0 0 12 22 A' + k.toFixed(2) + ' 10 0 0 ' + (frac > 0.5 ? 0 : 1) + ' 12 2 Z';
-  }
-  function miniMoon(f, p, size, cls) {
-    var frac = f + p ? f / (f + p) : 0, d = moonLit(frac), past = p > 0;
-    return '<svg class="mm' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" width="' + size + '" height="' + size + '" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="10" fill="#1C1830"/>' +
-      (d ? '<path d="' + d + '" fill="url(#mm-lit)"/>' : '') +
-      '<circle cx="12" cy="12" r="10" fill="none" stroke="' + (past ? '#FF9C8E' : '#FFFFFF') + '" stroke-width=".6" opacity="' + (past ? '.4' : '.16') + '"/></svg>';
-  }
   // Tonight's moon (versions 22–23, Andrew's pick from "Still: Reflections balance ideas"): the day's balance as a moon.
   // It ends lit on the left, the way a waning moon is: the lit share is choosing the future out of everything you
   // logged today, and the dark right side is repeating the past. Each time Reflections opens it runs one way only, like a
   // real month in a couple of seconds: new moon, waxing (lit from the right) to full, then waning (the shadow comes in
   // from the right) until it reaches tonight's phase, slowing as it gets close (`playMoon`). The edge between light and
   // dark only ever moves right to left.
-  // The shapes: a dark disc, a lit half on each side (one at a time), and four ellipses, each clipped to one half, that
-  // only change width (scaleX): dark ones make a crescent, lit ones make it gibbous. So the phase moves by transform
-  // and opacity alone.
+  // Version 30: it is the one moon the whole app uses (moonHtml), and the dark side is one path redrawn as it moves.
   var moonPlay = false, moonDelay = 0;
-  function moonShape(f, p) {
-    var frac = f + p ? f / (f + p) : 0;
-    return { frac: frac, lit: frac > 0.5 ? 2 * frac - 1 : 0, dark: frac < 0.5 ? 1 - 2 * frac : 0 };
-  }
-  function moonBlock(f, p) {
-    var m = moonShape(f, p), empty = !f && !p;
-    var head = empty ? 'A new moon so far' : !p ? 'A full moon tonight' : m.frac > 0.6 ? 'Mostly lit tonight' : m.frac >= 0.4 ? 'Half lit tonight' : 'Mostly in shadow tonight';
-    var aria = empty ? 'Tonight’s moon is dark. Nothing logged yet.' : 'Tonight’s moon is ' + Math.round(m.frac * 100) + ' percent lit: choosing the future ' + f + ', repeating the past ' + p;
-    return '<div class="moonbal" role="img" aria-label="' + esc(aria) + '" data-f="' + f + '" data-p="' + p + '">' +
-      '<svg class="mb-svg" viewBox="0 0 200 200" width="196" height="196" aria-hidden="true" focusable="false"><defs>' +
-        '<radialGradient id="mb-lit" gradientUnits="userSpaceOnUse" cx="100" cy="84" r="100"><stop offset="0" stop-color="#FFF6DC"/><stop offset=".55" stop-color="#F6D58A"/><stop offset="1" stop-color="#C99A3E"/></radialGradient>' +
-        '<radialGradient id="mb-glow" cx="50%" cy="50%" r="50%"><stop offset=".55" stop-color="#F6D58A" stop-opacity=".24"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>' +
-        '<clipPath id="mb-disc"><circle cx="100" cy="100" r="70"/></clipPath><clipPath id="mb-l"><rect x="0" y="0" width="101.4" height="200"/></clipPath><clipPath id="mb-r"><rect x="100" y="0" width="100" height="200"/></clipPath><clipPath id="mb-r2"><rect x="98.6" y="0" width="101.4" height="200"/></clipPath><clipPath id="mb-l2"><rect x="0" y="0" width="100" height="200"/></clipPath>' +
-      '</defs>' +
-      '<circle class="mb-glow" cx="100" cy="100" r="99" fill="url(#mb-glow)" style="opacity:' + (empty ? 0 : (0.3 + m.frac * 0.7)).toFixed(2) + '"/>' +
-      '<g class="mb-body"><circle cx="100" cy="100" r="70" fill="#1C1830"/>' +
-      '<circle class="mb-rim" cx="100" cy="100" r="70" fill="none" stroke="#FF9C8E" stroke-width="1" style="opacity:' + (p ? 0.15 + (1 - m.frac) * 0.5 : 0).toFixed(2) + '"/>' +
-      '<g clip-path="url(#mb-disc)">' +
-        '<rect class="mb-halfL" x="29" y="29" width="71.8" height="142" fill="url(#mb-lit)"/>' +
-        '<rect class="mb-halfR" x="99.2" y="29" width="71.8" height="142" fill="url(#mb-lit)" style="opacity:0"/>' +
-        '<g clip-path="url(#mb-r)"><ellipse class="mb-lit" cx="100" cy="100" rx="70.5" ry="70.5" fill="url(#mb-lit)" style="transform:scaleX(' + m.lit.toFixed(3) + ')"/></g>' +
-        '<g clip-path="url(#mb-l2)"><ellipse class="mb-litL" cx="100" cy="100" rx="70.5" ry="70.5" fill="url(#mb-lit)" style="transform:scaleX(0)"/></g>' +
-        '<g clip-path="url(#mb-l)"><ellipse class="mb-dark" cx="100" cy="100" rx="70.5" ry="70.5" fill="#1C1830" style="transform:scaleX(' + m.dark.toFixed(3) + ')"/></g>' +
-        '<g clip-path="url(#mb-r2)"><ellipse class="mb-darkR" cx="100" cy="100" rx="70.5" ry="70.5" fill="#1C1830" style="transform:scaleX(0)"/></g>' +
-      '</g>' +
-      '<circle cx="100" cy="100" r="70" fill="none" stroke="#FFFFFF" stroke-width=".6" opacity=".1"/></g>' +
-      '</svg>' +
-      '<p class="mb-head" aria-hidden="true">' + esc(head) + '</p>' +
-      '<div class="mb-nums" aria-hidden="true"><span class="mb-f"><b>' + f + '</b>Choosing the future</span><span class="mb-p"><b>' + p + '</b>Repeating the past</span></div>' +
-    '</div>';
+  function forPast(f, p) { return capital(f ? words(f) : 'none') + ' for the future, ' + (p ? words(p) : 'none') + ' for the past.'; }
+  function moonBlock(f, p, after) {
+    var q = share01(f, p), empty = !f && !p;
+    var head = empty ? 'A new moon so far.' : !p ? 'A full moon tonight.' : q > 0.6 ? 'Mostly lit tonight.' : q >= 0.4 ? 'Half lit tonight.' : 'Mostly in shadow tonight.';
+    return '<div class="moonbal" data-q="' + q.toFixed(4) + '">' + moonHtml(q, 116) + '<p class="say">' + head + '</p><p class="say-sub">' + esc((empty ? '' : forPast(f, p)) + (after || '')) + '</p></div>';
   }
   function playMoon(delay) {
-    var box = $('rv-body').querySelector('.moonbal');
-    if (!box || !canMove(box)) { return; }
-    var f = +box.getAttribute('data-f'), p = +box.getAttribute('data-p');
-    // with no gratitude yet (or nothing at all) it runs the whole month: new, full, and back to new
-    var frac = moonShape(f, p).frac;
-    // the path, in lit-fraction steps: 0 → 1 waxing to full, then 1 → frac waning. One easing over the whole run, fast
-    // at first and slowing right down as it reaches tonight's phase.
-    var L = 2 - frac, HOLD = 240, MOVE = Math.round(1100 + 520 * L), T = HOLD + MOVE, D = delay || 0;
-    var ease = function (t) { return 1 - Math.pow(1 - t, 4); }, uneased = function (v) { return 1 - Math.pow(1 - v, 0.25); };
-    // what each shape looks like at a point on the path (pos), drawn waxing up to full and waning after it
-    var at = function (pos, waning) {
-      var st = { hl: 0, hr: 0, litL: 0, litR: 0, darkL: 0, darkR: 0 };
-      if (!waning) {           // lit on the right, the edge moving right to left
-        var q = pos; st.hr = 1;
-        if (q <= 0.5) { st.darkR = 1 - 2 * q; } else { st.litL = 2 * q - 1; }
-        st.q = q;
-      } else {                 // full, then the shadow comes in from the right
-        var w = 2 - pos; st.hl = 1;
-        if (w >= 0.5) { st.litR = 2 * w - 1; } else { st.darkL = 1 - 2 * w; }
-        st.q = w;
-      }
-      return st;
+    var box = $('rv-body').querySelector('.moonbal'), mx = box && box.querySelector('.moonx');
+    if (!mx || !canMove(box)) { return; }
+    var path = mx.querySelector('path'), q = +box.getAttribute('data-q');
+    // the path, in lit-fraction steps: 0 → 1 waxing to full, then 1 → q waning. One easing over the whole run, fast at
+    // first and slowing right down as it reaches tonight's phase. With no gratitude yet it runs the whole month.
+    var L = 2 - q, HOLD = 240, MOVE = Math.round(1100 + 520 * L), D = delay || 0, t0 = performance.now() + D + HOLD;
+    var draw = function (pos) {
+      var wane = pos >= 1, lit = wane ? 2 - pos : pos;
+      path.setAttribute('d', moonDark(lit, wane ? 'r' : 'l')); mx.style.setProperty('--mg', moonGlow(lit));
     };
-    var stops = [{ o: 0, s: at(0, false) }, { o: HOLD / T, s: at(0, false) }], N = 44, tFull = L <= 1 ? 1 : uneased(1 / L);
-    for (var i = 1; i <= N; i++) {
-      var t = i / N, prev = (i - 1) / N;
-      if (tFull > prev && tFull <= t) {
-        // full moon: switch from the waxing shapes to the waning ones in the same instant (both draw a full disc)
-        stops.push({ o: (HOLD + tFull * MOVE) / T, s: at(1, false) }, { o: (HOLD + tFull * MOVE) / T, s: at(1, true) });
-        if (t === tFull) { continue; }
-      }
-      var pos = L * ease(t);
-      stops.push({ o: (HOLD + t * MOVE) / T, s: at(pos, pos >= 1) });
-    }
-    stops[stops.length - 1].o = 1;
-    var frames = function (key, kind) {
-      return stops.map(function (x) { var v = x.s[key]; return kind === 'o' ? { offset: x.o, opacity: v } : { offset: x.o, transform: 'scaleX(' + v.toFixed(4) + ')' }; });
+    var step = function (t) {
+      if (!path.isConnected) { return; }
+      var u = Math.min(1, Math.max(0, (t - t0) / MOVE));
+      draw(L * (1 - Math.pow(1 - u, 4)));
+      if (u < 1) { requestAnimationFrame(step); }
     };
-    var opt = { duration: T, delay: D, easing: 'linear', fill: 'backwards' };
-    move(box.querySelector('.mb-halfL'), frames('hl', 'o'), opt);
-    move(box.querySelector('.mb-halfR'), frames('hr', 'o'), opt);
-    move(box.querySelector('.mb-litL'), frames('litL'), opt);
-    move(box.querySelector('.mb-lit'), frames('litR'), opt);
-    move(box.querySelector('.mb-dark'), frames('darkL'), opt);
-    move(box.querySelector('.mb-darkR'), frames('darkR'), opt);
-    // its glow follows how much is lit; the moon comes forward a little as it fills and settles back as it wanes
-    var g = box.querySelector('.mb-glow'), gEnd = parseFloat(g.style.opacity) || 0;
-    move(g, stops.map(function (x, j) { return { offset: x.o, opacity: j === stops.length - 1 ? gEnd : 0.25 + 0.75 * x.s.q }; }), opt);
-    var oFull = (HOLD + tFull * MOVE) / T;
-    move(box.querySelector('.mb-body'), [{ transform: 'scale(.96)' }, { transform: 'scale(.96)', offset: HOLD / T }, { transform: 'scale(1.05)', offset: oFull }, { transform: 'scale(1)' }], { duration: T, delay: D, easing: 'cubic-bezier(.25, .1, .25, 1)', fill: 'backwards' });
-    var rim = box.querySelector('.mb-rim'), rEnd = parseFloat(rim.style.opacity) || 0;
-    move(rim, [{ opacity: 0 }, { opacity: 0, offset: Math.min(0.98, oFull) }, { opacity: rEnd }], { duration: T, delay: D, easing: 'ease', fill: 'backwards' });
-    // the words wait for the moon to settle
-    rise(box.querySelector('.mb-head'), D + T - 280, 10);
-    rise(box.querySelector('.mb-nums'), D + T - 180, 8);
+    draw(0); requestAnimationFrame(step);
+    var full = L <= 1 ? 1 : 1 - Math.pow(1 - 1 / L, 0.25), T = HOLD + MOVE;
+    // the moon comes forward a little as it fills and settles back as it wanes; the words wait for it to settle
+    move(mx, [{ transform: 'scale(.94)' }, { transform: 'scale(.94)', offset: HOLD / T }, { transform: 'scale(1.06)', offset: (HOLD + full * MOVE) / T }, { transform: 'scale(1)' }], { duration: T, delay: D, easing: 'cubic-bezier(.25, .1, .25, 1)' });
+    rise(box.querySelector('.say'), D + T - 420, 12);
+    rise(box.querySelector('.say-sub'), D + T - 300, 8);
   }
   function nightName(day) {
     var diff = Math.round((startOfDay(new Date()) - startOfDay(day)) / 86400000);
     return (diff === 0 ? 'Today' : diff === 1 ? 'Last night' : WEEKDAYS[day.getDay()]) + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
   }
-  function startLabel(n) { return n ? 'Reflect on ' + (n === 1 ? 'this one' : n) : 'Pick a few moments'; }
+  function nightShort(day) {
+    var diff = Math.round((reviewDay() - startOfDay(day)) / 86400000);
+    return diff === 0 ? 'Tonight' : diff === 1 ? 'Last night' : diff < 7 ? WEEKDAYS[day.getDay()] : MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
+  }
+  function startLabel(n) { return n ? 'Reflect on ' + (n === 1 ? 'this one' : words(n)) : 'Pick a few moments'; }
   function closedAt(r) { var d = new Date(r.updated_at || r.at); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
-  // Tabs glide (version 26): one underline moves under the tab you pick (transform only), and the page slides in from
+  // Tabs glide (version 26): one star rolls along the line to the tab you pick (transform only), and the page slides in from
   // the side you went: Log from the right, Tonight from the left. Back between them glides too.
   var ulTab = null, rvShownTab = null;
   function paintTabs() {
@@ -2984,7 +3094,7 @@
     });
     var u = $('rv-uline');
     if (!on || !on.offsetWidth) { return; }
-    var tr = 'translateX(' + on.offsetLeft + 'px) scaleX(' + (on.offsetWidth / 100).toFixed(3) + ')';
+    var tr = 'translateX(' + (on.offsetLeft + on.offsetWidth / 2 - 12) + 'px) rotate(' + (RV.tab === 'log' ? 180 : 0) + 'deg)';
     if (ulTab === RV.tab || ulTab === null) { u.style.transition = 'none'; u.style.transform = tr; void u.offsetWidth; u.style.transition = ''; }
     else { u.style.transform = tr; }
     ulTab = RV.tab;
@@ -2996,27 +3106,28 @@
     rvShownTab = RV.tab;
     paintTabs();
     $('rv-tabs').hidden = RV.step === 'step';
-    if (RV.tab === 'log') { renderLog(); return; }
+    $('rv-body').classList.toggle('log', RV.tab === 'log');
+    if (RV.tab === 'log') { $('rv-spill').style.setProperty('--sp', '#F6D58A'); renderLog(); return; }
     var day = RV.day, isToday = dayKey(day) === dayKey(new Date()), dayName = isToday ? 'Today' : WEEKDAYS[day.getDay()];
     var body = $('rv-body'), rev = reviewFor(dayKey(day));
-    $('rv-sub').textContent = nightName(day) + (rev ? ' · closed at ' + closedAt(rev) : '');
+    $('rv-spill').style.setProperty('--sp', RV.step === 'step' && RV.queue[RV.i] ? KINDS[RV.queue[RV.i].kind].color : '#F6D58A');
     if (RV.step === 'pick') {
       var list = dayEntries(day), refl = reflMap(), c = dayCounts(day);
       Object.keys(RV.picked).forEach(function (id) { if (!list.some(function (e) { return e.id === id; })) { delete RV.picked[id]; } });
-      var html = moonBlock(c.future, c.past);
+      var html = moonBlock(c.future, c.past, rev ? ' Closed at ' + closedAt(rev) + '.' : '');
       if (!list.length) {
-        body.innerHTML = html + '<div class="empty rv-empty"><p>Nothing written ' + (isToday ? 'today' : 'that day') + ' yet. As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
+        body.innerHTML = html + '<div class="empty rv-empty"><p>As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
         if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
         return;
       }
-      html += '<p class="rv-lead">Tap the moments you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
+      html += '<p class="rv-lead">' + (isToday ? '' : esc(dayName) + '’s moments. ') + 'Tap the ones you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
       list.forEach(function (e) {
         var K = KINDS[e.kind], on = !!RV.picked[e.id];
-        html += '<button type="button" class="rv-item" data-id="' + esc(e.id) + '" aria-pressed="' + on + '" style="--c:' + K.color + '"><span class="rv-tick" aria-hidden="true"><i class="rv-fill"></i>' + iconSvg('check') + '<i class="rv-burst"></i></span><span class="rv-main"><span class="rv-meta"><b>' + esc(K.label) + '</b> · ' + esc(timeLabel(new Date(e.at))) + (refl[e.id] ? '<span class="rv-badge">Reflected</span>' : '') + '</span><span class="rv-text">' + esc(e.text) + '</span></span></button>';
+        html += '<button type="button" class="rv-item" data-id="' + esc(e.id) + '" aria-pressed="' + on + '" style="--c:' + K.color + '"><span class="rv-tick" aria-hidden="true"><i class="rv-fill"></i><i class="rv-burst"></i></span><span class="rv-main"><span class="rv-meta"><b>' + esc(K.label) + '</b>, ' + esc(timeLabel(new Date(e.at))) + (refl[e.id] ? '<span class="rv-badge">, reflected</span>' : '') + '</span><span class="rv-text">' + esc(e.text) + '</span></span></button>';
       });
       html += '</div>';
       var n = Object.keys(RV.picked).length;
-      html += '<div class="rv-foot"><button type="button" class="pill-btn wide" id="rv-start"' + (n ? '' : ' disabled') + '><span class="rv-bt">' + startLabel(n) + '</span></button></div>';
+      html += '<div class="rv-foot"><button type="button" class="pill-btn" id="rv-start"' + (n ? '' : ' disabled') + '><span class="rv-bt">' + startLabel(n) + '</span></button></div>';
       body.innerHTML = html;
       if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
       return;
@@ -3024,11 +3135,10 @@
     if (RV.step === 'step') {
       var e = RV.queue[RV.i], K2 = KINDS[e.kind], r = reflMap()[e.id];
       var draft = RV.drafts[e.id] != null ? RV.drafts[e.id] : r ? r.text : '';
-      $('rv-sub').textContent = dayName + ' · ' + (RV.i + 1) + ' of ' + RV.queue.length;
       var dots = RV.queue.map(function (q, j) { return '<i class="' + (j < RV.i ? 'past' : j === RV.i ? 'now' : '') + '" style="--c:' + KINDS[q.kind].color + '"></i>'; }).join('');
-      body.innerHTML = '<div class="rv-step" style="--c:' + K2.color + ';--c-on:' + K2.on + '">' +
-        '<div class="rv-progress">' + (RV.i ? '<button type="button" class="icon-btn" id="rv-prev" aria-label="Previous moment"><span class="msr">' + iconSvg('arrow_back') + '</span></button>' : '<span class="rv-gap"></span>') + '<span class="rv-dots" aria-hidden="true">' + dots + '</span></div>' +
-        '<div class="rv-entry"><span class="rv-meta"><b>' + esc(K2.label) + '</b> · ' + esc(timeLabel(new Date(e.at))) + '</span><p>' + esc(e.text) + '</p></div>' +
+      body.innerHTML = '<div class="rv-step" style="--c:' + K2.color + '">' +
+        '<div class="rv-progress">' + (RV.i ? '<button type="button" class="icon-btn" id="rv-prev" aria-label="Previous moment"><span class="msr">' + iconSvg('arrow_back') + '</span></button>' : '<span class="rv-gap"></span>') + '<span class="rv-dots" role="img" aria-label="' + (RV.i + 1) + ' of ' + RV.queue.length + '">' + dots + '</span></div>' +
+        '<div class="rv-entry"><span class="rv-kind"><i aria-hidden="true"></i>' + esc(K2.label) + '</span><p>' + esc(e.text) + '</p></div>' +
         '<h2 class="rv-q" id="rv-q">' + esc(RQ[e.kind]) + '</h2>' +
         '<label class="rv-field"><span class="sr-only">Your answer</span><textarea id="rv-text" rows="3" maxlength="4000" aria-labelledby="rv-q" placeholder="A sentence or two is plenty">' + esc(draft) + '</textarea></label>' +
         '<div class="rv-actions"><button type="button" class="text-btn" id="rv-skip">Skip</button><button type="button" class="pill-btn rv-next" id="rv-next">' + (RV.i === RV.queue.length - 1 ? 'Finish' : 'Next') + '</button></div></div>';
@@ -3037,46 +3147,30 @@
     }
     // done: the night is closed
     var saved = Object.keys(RV.saved).length, cc = dayCounts(day);
-    body.innerHTML = '<div class="rv-closed"><span class="rv-moon" aria-hidden="true">' + iconSvg('bedtime') + '</span><h2>Day closed.</h2>' + nightWeek(day) +
-      '<div class="cl-bal">' + miniMoon(cc.future, cc.past, 76, 'cl-moon') + '<p class="cl-n"><span><b class="f">' + cc.future + '</b>Choosing the future</span><span><b class="p">' + cc.past + '</b>Repeating the past</span></p></div>' +
-      '<p>' + (saved ? 'You sat with ' + (saved === 1 ? 'one moment' : saved + ' moments') + '. Your answers and this balance are saved in your log.' : 'No answers this time, and that is fine. The balance is saved in your log.') + '</p><p class="rv-night">Sleep well.</p></div>' +
-      '<div class="rv-foot two"><button type="button" class="pill-btn tonal" id="rv-tolog">See the log</button><button type="button" class="pill-btn" id="rv-finish">Done</button></div>';
+    body.innerHTML = '<div class="rv-closed"><p class="say">Day closed.</p>' +
+      '<div class="cl-bal">' + moonHtml(share01(cc.future, cc.past), 108, 'cl-moon') + '<p><span><b class="f">' + cc.future + '</b>choosing the future</span><span><b class="p">' + cc.past + '</b>repeating the past</span></p></div>' +
+      '<p class="cl-note">' + (saved ? 'You sat with ' + (saved === 1 ? 'one moment' : words(saved) + ' moments') + '. Your answers and this balance are in your log.' : 'No answers this time, and that is fine. The balance is in your log.') + '</p><p class="rv-night">Sleep well.</p></div>' +
+      '<div class="rv-foot two"><button type="button" class="pill-btn" id="rv-finish">Done</button><button type="button" class="text-btn" id="rv-tolog">See the log</button></div>';
     if (RV.fold) { RV.fold = false; foldNight(); }
   }
-  // The week as seven stars on the closed screen, the same as the streak on the open eclipse; tonight's star (the day
-  // just closed) gets its ring when the balance folds into it.
-  function nightWeek(day) {
-    var s = streakInfo(), back = Math.round((s.today - startOfDay(day)) / 86400000), svg = '';
-    if (back < 0 || back > 6) { return ''; }
-    var states = weekStates(s);
-    svg += '<path d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
-    states.forEach(function (st, j) {
-      var x = WEEK_PTS[j][0], y = WEEK_PTS[j][1], tonight = j === 6 - back;
-      var star = st === 'lit' || st === 'today' || tonight ? '<circle cx="' + x + '" cy="' + y + '" r="' + (tonight ? 4 : 2.6) + '" fill="' + (tonight ? '#FFF1CC' : '#EEC56C') + '"/>' :
-        st === 'rest' ? '<circle cx="' + x + '" cy="' + y + '" r="3" fill="none" stroke="#C9C4D8" stroke-width="1.2"/>' :
-        st === 'miss' ? '<circle cx="' + x + '" cy="' + y + '" r="2" fill="#3A3552"/>' :
-        '<circle cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#EEC56C" stroke-width="1.2" stroke-dasharray="2 2"/>';
-      if (tonight) { star = '<g class="rv-tonight"><circle cx="' + x + '" cy="' + y + '" r="8" fill="#F6D58A" opacity=".25"/>' + star + '<circle class="rv-ring" cx="' + x + '" cy="' + y + '" r="6.6" fill="none" stroke="#F6D58A" stroke-width="1"/></g>'; }
-      svg += star;
-    });
-    return '<svg class="rv-week st-week" width="132" height="30" viewBox="0 0 132 30" role="img" aria-label="Tonight’s star on your week is closed">' + svg + '</svg>';
-  }
-  // A point of light leaves the night's moon and rises into tonight's star, and the star takes its ring
+  // Closing the day: the words rise, the moon comes up, and a point of light leaves it and rises into Log, where the night
+  // now lives (version 30; it used to fly into the week's line of stars)
   function foldNight() {
-    var wrap = $('rv-body').querySelector('.rv-closed'), bar = wrap && wrap.querySelector('.cl-moon'), star = wrap && wrap.querySelector('.rv-tonight');
-    if (!bar || !star || !canMove(bar)) { return; }
-    var ring = star.querySelector('.rv-ring'), wr = wrap.getBoundingClientRect(), b = bar.getBoundingClientRect(), t = star.getBoundingClientRect();
-    move(ring, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 0, transform: 'scale(.4)' }], { duration: 1500, fill: 'none' });
-    move(bar, [{ transform: 'scale(1)' }, { transform: 'scale(1.08)', offset: 0.3 }, { transform: 'scale(.9)', offset: 0.7 }, { transform: 'scale(1)' }], { duration: 760, delay: 600, fill: 'none' });
+    var wrap = $('rv-body').querySelector('.rv-closed'), moon = wrap && wrap.querySelector('.cl-moon'), page = $('page-review'), log = $('rv-tabs').querySelector('[data-tab="log"]');
+    if (!moon || !canMove(moon)) { return; }
+    rise(wrap.querySelector('.say'), 80, 16);
+    move(moon, [{ opacity: 0, transform: 'translateY(26px) scale(.7)' }, { opacity: 1, transform: 'none' }], { duration: 760, delay: 220 });
+    Array.prototype.forEach.call(wrap.querySelectorAll('.cl-bal p span'), function (el, i) { rise(el, 480 + i * 110, 12); countUp(el.firstChild, parseInt(el.firstChild.textContent, 10), 480 + i * 110, 600); });
+    rise(wrap.querySelector('.cl-note'), 860, 10); rise(wrap.querySelector('.rv-night'), 1000, 10);
+    var pr = page.getBoundingClientRect(), b = moon.getBoundingClientRect(), t = log.getBoundingClientRect();
+    move(moon, [{ transform: 'scale(1)' }, { transform: 'scale(1.07)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 760, delay: 1180, fill: 'none' });
     var dot = document.createElement('span');
     dot.className = 'rv-spark';
-    dot.style.left = (b.left - wr.left + b.width / 2 - 5) + 'px'; dot.style.top = (b.top - wr.top + b.height / 2 - 5) + 'px';
-    wrap.appendChild(dot);
-    var dx = (t.left + t.width / 2) - (b.left + b.width / 2), dy = (t.top + t.height / 2) - (b.top + b.height / 2);
-    var fly = move(dot, [{ opacity: 0, transform: 'none' }, { opacity: 1, transform: 'none', offset: 0.15 }, { opacity: 1, transform: 'translate(' + (dx * 0.55).toFixed(0) + 'px,' + (dy * 0.7).toFixed(0) + 'px) scale(.9)', offset: 0.6 }, { opacity: 0, transform: 'translate(' + dx.toFixed(0) + 'px,' + dy.toFixed(0) + 'px) scale(.6)' }], { duration: 760, delay: 860, easing: 'cubic-bezier(.45, 0, .25, 1)', fill: 'both' });
-    if (fly) { fly.onfinish = fly.oncancel = function () { dot.remove(); }; }
-    move(star, [{ transform: 'scale(1)' }, { transform: 'scale(1.9)', offset: 0.45 }, { transform: 'scale(1)' }], { duration: 620, delay: 1520, fill: 'none' });
-    move(ring, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 520, delay: 1500, fill: 'none' });
+    page.appendChild(dot);
+    var x0 = b.left - pr.left + b.width / 2 - 5, y0 = b.top - pr.top + b.height / 2 - 5, x1 = t.left - pr.left + t.width / 2 - 5, y1 = t.top - pr.top + t.height / 2 - 5, at = function (x, y, k) { return 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px) scale(' + k + ')'; };
+    var fly = move(dot, [{ opacity: 0, transform: at(x0, y0, 0.6) }, { opacity: 1, transform: at(x0, y0, 1.3), offset: 0.16 }, { opacity: 1, transform: at(x0 + (x1 - x0) * 0.8, y0 + (y1 - y0) * 0.5, 1), offset: 0.6 }, { opacity: 0, transform: at(x1, y1, 0.5) }], { duration: 980, delay: 1380, easing: 'cubic-bezier(.45, 0, .25, 1)', fill: 'both' });
+    if (fly) { fly.onfinish = fly.oncancel = function () { dot.remove(); }; } else { dot.remove(); }
+    move(log, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.22)', opacity: 1, offset: 0.4 }, { transform: 'scale(1)', opacity: 1 }], { duration: 620, delay: 2220, fill: 'none' });
   }
   // The Log (version 25): a week of small moons on top, then one tidy row per night (its moon, the night, when it was
   // closed, how many answers and the two numbers). Tap a night to open its answers: each shows the moment in one quiet
@@ -3087,33 +3181,29 @@
     DB.reviews.forEach(function (r) { if (r.deleted_at) { return; } var n = nights[r.day] = nights[r.day] || { items: [] }; if (!n.review || ms(r.updated_at) > ms(n.review.updated_at)) { n.review = r; } });
     DB.reflections.forEach(function (r) { if (r.deleted_at) { return; } (nights[r.day] = nights[r.day] || { items: [] }).items.push(r); });
     keys = Object.keys(nights).sort().reverse();
-    $('rv-sub').textContent = keys.length ? (keys.length === 1 ? '1 night' : keys.length + ' nights') + ' reflected' : 'Your nights, one at a time';
     if (!keys.length) {
-      body.innerHTML = '<div class="empty rv-empty"><p>Each night you close in Reflections is kept here, with its moon and what you wrote.</p></div>';
+      body.innerHTML = '<div class="log-top"><p class="say">No nights yet.</p><p class="say-sub">Each night you close is kept here, with its moon and what you wrote.</p></div>';
       return;
     }
     if (!logOpen) { logOpen = {}; logOpen[keys[0]] = true; }
-    var today = reviewDay(), week = '', label = [];
-    for (var i = 6; i >= 0; i--) {
-      var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i), wk = dayKey(d), wr = nights[wk] && nights[wk].review;
-      week += '<span class="lw-day' + (i === 0 ? ' today' : '') + '">' + (wr ? miniMoon(wr.future || 0, wr.past || 0, 32) : '<span class="lw-none"></span>') + '<span class="lw-d">' + WEEKDAYS[d.getDay()].charAt(0) + '</span></span>';
-      label.push(WEEKDAYS[d.getDay()] + (wr ? ' closed, ' + (wr.future || 0) + ' to ' + (wr.past || 0) : ' not closed'));
-    }
-    var html = '<div class="lw" role="img" aria-label="' + esc('This week: ' + label.join('; ')) + '">' + week + '</div><div class="lg">';
+    var today = reviewDay(), W = [], closed = keys.filter(function (k) { return nights[k].review; }), rev = reviewFor(dayKey(today));
+    for (var i = 6; i >= 0; i--) { var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i); W.push({ date: d, key: dayKey(d), today: !i }); }
+    var of = function (x) { return nights[x.key] && nights[x.key].review; };
+    var html = '<div class="log-top">' + weekRow(W, function (x) { var r = of(x); return r ? [r.future || 0, r.past || 0] : null; }, 36, 'This week: ' + W.map(function (x) { var r = of(x); return WEEKDAYS[x.date.getDay()] + (r ? ' closed, ' + (r.future || 0) + ' to ' + (r.past || 0) : ' not closed'); }).join('; ')) +
+      '<p class="say">' + capital(closed.length ? words(closed.length) : 'no') + (closed.length === 1 ? ' night closed.' : ' nights closed.') + '</p><p class="say-sub">' + (rev ? 'Tonight’s was closed at ' + esc(closedAt(rev)) + '.' : 'Tonight’s is still open.') + '</p></div><div class="lg">';
     keys.forEach(function (k) {
       var n = nights[k], day = keyDate(k), r = n.review, count = n.items.length, open = count && logOpen[k];
       n.items.sort(function (a, b) { return ms(a.at) - ms(b.at); });
       html += '<section class="lg-night' + (open ? ' open' : '') + '" aria-label="' + esc(nightName(day)) + '">' +
         '<button type="button" class="lg-head" data-night="' + k + '" aria-expanded="' + (open ? 'true' : 'false') + '"' + (count ? '' : ' disabled') + '>' +
-          (r ? miniMoon(r.future || 0, r.past || 0, 40) : '<span class="lw-none big"></span>') +
-          '<span class="lg-t"><b>' + esc(nightName(day)) + '</b><span>' + (r ? 'Closed at ' + esc(closedAt(r)) + ' · ' : '') + (count ? (count === 1 ? '1 answer' : count + ' answers') : 'No answers') + '</span></span>' +
-          (r ? '<span class="lg-n" aria-label="' + (r.future || 0) + ' future, ' + (r.past || 0) + ' past"><b class="f">' + (r.future || 0) + '</b><i>·</i><b class="p">' + (r.past || 0) + '</b></span>' : '') +
-          (count ? '<span class="msr lg-go" aria-hidden="true">' + iconSvg('chevron_right') + '</span>' : '') +
+          (r ? moonHtml(share01(r.future || 0, r.past || 0), 38) : '<span class="lw-none"></span>') +
+          '<span class="lg-t"><b>' + esc(nightShort(day)) + '</b><span>' + (r ? 'Closed at ' + esc(closedAt(r)) : 'Not closed') + (count ? ', ' + (count === 1 ? 'one answer' : words(count) + ' answers') : '') + '</span></span>' +
+          (r ? '<span class="lg-n" aria-label="' + (r.future || 0) + ' future, ' + (r.past || 0) + ' past">' + (r.future || 0) + ' to ' + (r.past || 0) + '</span>' : '') +
         '</button>';
       if (open) {
         html += '<div class="lg-body">' + n.items.map(function (x) {
           var K = KINDS[x.entry_kind] || KINDS.gratitude;
-          return '<div class="lg-a" style="--c:' + K.color + '"><p class="lg-e"><i aria-hidden="true"></i><span><b>' + esc(K.label) + '</b> ' + esc(x.entry_text) + '</span></p><p class="lg-q">' + esc(x.question) + '</p><p class="lg-ans">' + esc(x.text) + '</p></div>';
+          return '<div class="lg-a" style="--c:' + K.color + '"><i role="img" aria-label="' + esc(K.label) + '"></i><p class="lg-e">' + esc(x.entry_text) + '</p><p class="lg-q">' + esc(x.question) + '</p><p class="lg-ans">' + esc(x.text) + '</p></div>';
         }).join('') + '</div>';
       }
       html += '</section>';
@@ -3133,7 +3223,7 @@
     var b = sec && sec.parentNode.querySelector('.lg-body');
     if (b) { Array.prototype.forEach.call(b.children, function (el, i) { rise(el, i * 60, 8); }); }
   });
-  function fitReviewText() { var t = $('rv-text'); if (!t) { return; } t.style.height = 'auto'; t.style.height = Math.min(220, Math.max(84, t.scrollHeight)) + 'px'; }
+  function fitReviewText() { var t = $('rv-text'); if (!t) { return; } t.style.height = 'auto'; t.style.height = Math.min(220, Math.max(44, t.scrollHeight)) + 'px'; }
   function keepDraft() { var t = $('rv-text'), e = RV.queue[RV.i]; if (t && e && RV.step === 'step') { RV.drafts[e.id] = t.value; } }
   // Back inside Reflections (version 25): every pick, step and tab change you tap adds its own back step, so back undoes
   // them one at a time (the last pick first, then the one before; the previous question; Tonight from Log) and only then
@@ -3211,6 +3301,7 @@
     if (top && top.rv && top.tab === to) { popLayer(); } else { rvStep(function () { RV.tab = from; renderReview(); $('rv-body').scrollTop = 0; }, from); }
     if (RV.tab === 'tonight') { moonPlay = true; moonDelay = 60; }
     renderReview();
+    if (RV.tab === 'log') { playWeekMoons($('rv-body').querySelector('.lw'), 120); }
     $('rv-body').scrollTop = 0;
   });
   $('rv-body').addEventListener('click', function (e) {
@@ -3300,48 +3391,30 @@
     if (count) { rests.forEach(function (i) { if (i < oldestLit) { restDays[i] = true; } }); }
     return { count: count, todayLit: todayLit, has: has, restDays: restDays, today: today };
   }
-  var WEEK_PTS = [[6, 18], [25, 10], [44, 20], [63, 9], [82, 19], [101, 11], [124, 15]];
-  function weekStates(s) {
-    var states = [];
-    for (var j = 0; j < 7; j++) {
-      var i = 6 - j, k = dayKey(new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - i));
-      states.push(i === 0 ? (s.todayLit ? 'today' : 'todo') : s.has[k] ? 'lit' : s.restDays[i] ? 'rest' : 'miss');
-    }
-    return states;
-  }
   function restUsedOf(s) { var r = -1; for (var i = 1; i < 7; i++) { if (s.restDays[i]) { r = i; } } return r; }
-  function weekLabel(s) {
-    var lit = weekStates(s).filter(function (x) { return x === 'lit' || x === 'today'; }).length;
-    return 'This week: ' + lit + ' of 7 days lit' + (restUsedOf(s) > 0 ? ', one rest day' : '') + (s.todayLit ? ', today is lit' : ', today is not lit yet');
-  }
-  function streakNote(s) {
-    var restUsed = restUsedOf(s), restDay = restUsed > 0 ? WEEKDAYS[new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - restUsed).getDay()] : '';
-    return !s.todayLit ? (s.count ? 'Write one gratitude today to keep it going.' : 'One gratitude today lights the first star.') : restDay ? 'Rest day used on ' + restDay : '1 rest day in hand';
-  }
-  // each star is its own group (.ws) so it can pop in on its own (version 26); the line is .wl, today's ring .ws-ring
-  function weekStarsSvg(s, closed) {
-    var svg = '<path class="wl" d="M' + WEEK_PTS.map(function (p) { return p[0] + ' ' + p[1]; }).join(' L ') + '" fill="none" stroke="#EEC56C" stroke-width="1" opacity=".38"/>';
-    weekStates(s).forEach(function (st, j) {
-      var x = WEEK_PTS[j][0], y = WEEK_PTS[j][1], g = '';
-      if (st === 'lit') { g = '<circle cx="' + x + '" cy="' + y + '" r="2.6" fill="#EEC56C"/>'; }
-      else if (st === 'rest') { g = '<circle cx="' + x + '" cy="' + y + '" r="3" fill="none" stroke="#C9C4D8" stroke-width="1.2"/>'; }
-      else if (st === 'miss') { g = '<circle cx="' + x + '" cy="' + y + '" r="2" fill="#3A3552"/>'; }
-      else if (st === 'today') { g = '<circle cx="' + x + '" cy="' + y + '" r="8" fill="#F6D58A" opacity=".25"/><circle cx="' + x + '" cy="' + y + '" r="4" fill="#FFF1CC"/>'; }
-      else { g = '<circle class="st-todo" cx="' + x + '" cy="' + y + '" r="4" fill="none" stroke="#EEC56C" stroke-width="1.2" stroke-dasharray="2 2"/>'; }
-      svg += '<g class="ws">' + g + '</g>';
-      if (st === 'today' && closed) { svg += '<circle class="ws-ring" cx="' + x + '" cy="' + y + '" r="6.6" fill="none" stroke="#F6D58A" stroke-width="1"/>'; }
-    });
-    return svg;
-  }
+  function restNote(s) { var r = restUsedOf(s); return r > 0 ? 'Rest day used on ' + WEEKDAYS[new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - r).getDay()] : ''; }
+  // The streak's corner on the open eclipse (version 30, in place of the seven stars), in three looks to choose from
+  // (Settings, Try other looks): "ring", the number inside a ring that fills towards the next milestone; "moons", the week
+  // as small moons; "words", just the words. Tapping it opens Patterns.
+  function streakLook() { var v = document.documentElement.getAttribute('data-streak'); return v === 'moons' || v === 'words' ? v : 'ring'; }
+  function nextStop(n) { for (var i = 0; i < STREAK_MS.length; i++) { if (STREAK_MS[i] > n) { return STREAK_MS[i]; } } return (Math.floor(n / 365) + 1) * 365; }
   function paintStreak() {
-    var s = streakInfo();
-    $('st-week').innerHTML = weekStarsSvg(s, !!reviewFor(dayKey(s.today)));
-    $('st-week').setAttribute('aria-label', weekLabel(s));
-    $('st-num').textContent = s.count ? String(s.count) : '';
-    $('st-label').textContent = s.count ? (s.count === 1 ? 'day in a row' : 'days in a row') : 'Start a streak';
-    $('st-note').textContent = streakNote(s);
+    var s = streakInfo(), el = $('nav-streak'), look = streakLook(), n = s.count, to = nextStop(n), unit = n === 1 ? 'day in a row' : 'days in a row';
+    var note = !s.todayLit ? (n ? 'Write one today to keep it' : 'One gratitude lights it') : restNote(s) && look !== 'ring' ? restNote(s) : (to - n) + ' more to reach ' + to;
+    var text = '<span class="st-label">' + (n ? unit : 'Start a streak') + '</span>';
+    el.classList.toggle('big', look !== 'ring');
+    if (look === 'ring') {
+      var k = Math.min(1, n / to);
+      el.innerHTML = '<span class="st-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#6F688A" stroke-width="1.2" opacity=".5"/>' +
+        (n ? '<circle class="st-arc" cx="32" cy="32" r="29" pathLength="100" stroke-dasharray="' + (k * 100).toFixed(2) + ' 200" data-k="' + (k * 100).toFixed(2) + '"/>' : '') +
+        '<g class="st-head" style="transform:rotate(' + (k * 360).toFixed(1) + 'deg)" data-a="' + (k * 360).toFixed(1) + '">' + (s.todayLit ? starGroup(32, 3, 11, '#F6D58A', '#FFF8E6') : '<circle class="st-todo" cx="32" cy="3" r="4" fill="#120F22" stroke="#F6D58A" stroke-width="1.3"/>') + '</g></svg><span class="st-num">' + n + '</span></span><span class="st-words">' + text + '<span class="st-note">' + note + '</span></span>';
+    } else {
+      el.innerHTML = '<span class="st-top">' + (n ? '<span class="st-num">' + n + '</span>' : '') + text + '</span>' + (look === 'moons' ? '<span class="st-moons">' + weekDays().map(function (d) { return d.c.future + d.c.past ? moonHtml(share01(d.c.future, d.c.past), 18) : '<span class="lw-none"></span>'; }).join('') + '</span>' : '') + '<span class="st-note">' + note + '</span>';
+    }
+    el.setAttribute('aria-label', (n ? n + ' ' + unit : 'No streak yet') + '. ' + note + '. ' + (restNote(s) || '1 rest day in hand') + '. Open Patterns.');
     // In the evening, a nudge to close the day (once there is something to reflect on)
     var rd = reviewDay();
+    $('nav-close').innerHTML = moonHtml(share01(dayCounts(rd).future, dayCounts(rd).past), 20) + '<span>Close today</span>';
     $('nav-close').hidden = !(closeWindow() && !reviewFor(dayKey(rd)) && dayEntries(rd).length);
     $('nav-close-glow').hidden = $('nav-close').hidden;
   }
@@ -3358,7 +3431,6 @@
     $('s-close-label').textContent = label;
     if ($('s-close-at').value !== at) { $('s-close-at').value = at; }
     $('s-close-at').setAttribute('aria-label', 'Close the day from ' + label + '. Tap to change it.');
-    $('s-close-sub').textContent = 'The button to close today shows on the eclipse from ' + label + '.';
   }
   $('s-close-at').addEventListener('click', function () { var i = $('s-close-at'); if (i.showPicker) { try { i.showPicker(); } catch (err) {} } });
   $('s-close-at').addEventListener('change', function () {
@@ -3368,30 +3440,265 @@
     paintCloseAt();
     toast('Close today shows from ' + remTimeLabel(v) + '.');
   });
+  $('nav-streak').addEventListener('click', function () { if (navOpen) { leaveNavTo('patterns', $('nav-streak')); } });
   $('nav-close').addEventListener('click', function () {
     if (!navOpen) { return; }
     if (RV.step !== 'step') { RV.tab = 'tonight'; }
     leaveNavTo('review', $('nav-close'));
   });
 
+  /* ---------- Try other looks (version 30) ---------- */
+  // Three choices Andrew is still weighing up, to try on the phone: the night sky, the button colour and the streak's corner.
+  // Kept on this phone as `still2-look`; index.html sets them on <html> before anything paints, app.css does the rest.
+  var LOOK_KEY = 'still2-look', LOOKS = {
+    sky: ['Night sky', [['', 'Indigo', '#A99BE8'], ['midnight', 'Midnight', '#8A84A6'], ['blue', 'Blue', '#8FB1F2'], ['plum', 'Plum', '#D49AD8']]],
+    btn: ['Buttons', [['', 'Dusk', '#A99BE8'], ['ember', 'Ember', '#D9A85E'], ['gold', 'Gold', '#F6D58A']]],
+    streak: ['The streak, on the open eclipse', [['', 'Ring', '#F6D58A'], ['moons', 'Moons', '#F6D58A'], ['words', 'Words', '#F6D58A']]]
+  };
+  function lookOf(k) { return document.documentElement.getAttribute('data-' + k) || ''; }
+  function paintLooks() {
+    $('look-groups').innerHTML = Object.keys(LOOKS).map(function (k) {
+      return '<p class="field-label" id="look-' + k + '">' + LOOKS[k][0] + '</p><div class="chips wrap" role="radiogroup" aria-labelledby="look-' + k + '">' + LOOKS[k][1].map(function (o) {
+        return '<button type="button" class="chip" role="radio" data-look="' + k + '" data-v="' + o[0] + '" aria-checked="' + (lookOf(k) === o[0]) + '" style="--c:' + o[2] + '"><i></i>' + o[1] + '</button>';
+      }).join('') + '</div>';
+    }).join('');
+  }
+  $('look-groups').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-look]');
+    if (!b) { return; }
+    var k = b.getAttribute('data-look'), v = b.getAttribute('data-v'), all = {};
+    if (v) { document.documentElement.setAttribute('data-' + k, v); } else { document.documentElement.removeAttribute('data-' + k); }
+    Object.keys(LOOKS).forEach(function (x) { if (lookOf(x)) { all[x] = lookOf(x); } });
+    try { localStorage.setItem(LOOK_KEY, JSON.stringify(all)); } catch (err) {}
+    Array.prototype.forEach.call(b.parentNode.children, function (x) { x.setAttribute('aria-checked', String(x === b)); });
+    if (k === 'btn') { lapOnce(document.querySelector('.look-sample .pill-btn')); }
+  });
+  $('s-look').addEventListener('click', function () { paintLooks(); openSheet('sheet-looks'); });
+
+  /* ---------- Affirmations (version 30) ---------- */
+  // Short lines in your own voice. A recording is made with MediaRecorder and kept in IndexedDB on this phone only
+  // (`still2-voice`, store `lines`: {id, text, at, dur, peaks, blob, demo}). It is never synced and is not in Save a copy.
+  // Its voice is drawn as a line of stars; playing it lights them one after another, with a star running along the front.
+  var AF = { list: [], cur: null, state: 'idle', loaded: false, live: [], rec: null, stream: null, audio: null, url: '', raf: 0, t0: 0, edit: null, taken: 0 };
+  var AF_MAX = 60, AF_PTS = 36;
+  function afDb() {
+    return new Promise(function (ok, no) {
+      if (!window.indexedDB) { no(new Error('no storage')); return; }
+      var r = indexedDB.open('still2-voice', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('lines', { keyPath: 'id' }); };
+      r.onsuccess = function () { ok(r.result); }; r.onerror = function () { no(r.error); };
+    });
+  }
+  function afDo(mode, run) {
+    return afDb().then(function (db) {
+      return new Promise(function (ok, no) {
+        var tx = db.transaction('lines', mode), q = run(tx.objectStore('lines'));
+        tx.oncomplete = function () { db.close(); ok(q && q.result); }; tx.onerror = tx.onabort = function () { db.close(); no(tx.error); };
+      });
+    });
+  }
+  function afLoad() {
+    return afDo('readonly', function (st) { return st.getAll(); }).then(function (all) {
+      AF.list = (all || []).sort(function (a, b) { return ms(b.at) - ms(a.at); }); AF.loaded = true;
+    }, function () { AF.list = []; AF.loaded = true; });
+  }
+  // demo mode shows its own recordings, never yours
+  function afMine() { return AF.list.filter(function (x) { return !!x.demo === DEMO; }); }
+  function afCur() { var l = afMine(); return l.filter(function (x) { return x.id === AF.cur; })[0] || l[0] || null; }
+  function afSec(s) { return Math.max(1, Math.round(s)) + ' sec'; }
+  function afWhen(at) {
+    var d = new Date(at), k = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000), h = d.getHours();
+    return k === 0 ? (h < 12 ? 'this morning' : h < 17 ? 'this afternoon' : 'this evening') : k === 1 ? 'yesterday' : 'on ' + MONTHS[d.getMonth()] + ' ' + d.getDate();
+  }
+  function afRender() {
+    if (!AF.loaded) { afLoad().then(function () { if (current === 'affirm') { afRender(); } }); }
+    var c = afCur(), st = AF.state, rec = st === 'rec', on = st === 'play', say = $('af-say');
+    say.textContent = rec ? 'Listening.' : c ? c.text : AF.loaded ? 'Say it in your own voice.' : '';
+    say.classList.toggle('long', say.textContent.length > 34);
+    if (c && !rec) { say.tabIndex = 0; say.setAttribute('aria-roledescription', 'affirmation. Hold to rename or delete'); } else { say.removeAttribute('tabindex'); say.removeAttribute('aria-roledescription'); }
+    if (!rec) { $('af-sub').textContent = c ? 'In your voice, recorded ' + afWhen(c.at) + '.' : AF.loaded ? 'Record a line you want to hear on a hard day.' : ''; }
+    $('af-main').textContent = rec || on ? 'Stop' : c ? 'Play' : 'Record';
+    $('af-second').hidden = !(rec || c) || on; $('af-second').textContent = rec ? 'Cancel' : 'Record another';
+    var rest = rec ? [] : afMine().filter(function (x) { return c && x.id !== c.id; });
+    $('af-list').innerHTML = rest.map(function (x) { return '<button type="button" class="aff-row" data-id="' + esc(x.id) + '" aria-label="' + esc(x.text) + ', ' + afSec(x.dur) + '. Tap to play, hold to rename or delete."><span class="pick-star" aria-hidden="true"></span><span>' + esc(x.text) + '</span><span>' + afSec(x.dur) + '</span></button>'; }).join('');
+    $('af-list').hidden = !rest.length;
+    $('af-note').textContent = rec ? '' : (c ? 'Hold one to rename or delete it. ' : '') + 'Recordings stay on this phone and aren’t backed up.';
+    if (!rec && !on) { afDraw(c ? c.peaks : null, 0); }
+  }
+  // the voice as a line of stars; at: how far through it is lit (0 to 1); grow: how much of it has unfolded
+  function afDraw(peaks, at, live, grow) {
+    var cv = $('af-wave'), x = cv.getContext('2d'), n = live ? live.length : AF_PTS, i, g = grow == null ? 1 : grow;
+    x.setTransform(2, 0, 0, 2, 0, 0); x.clearRect(0, 0, 334, 132);
+    var P = [];
+    for (i = 0; i < AF_PTS; i++) {
+      var v = live ? (live[n - AF_PTS + i] || 0) : peaks ? peaks[i] || 0 : 0.05 + 0.04 * Math.sin(i * 0.9);
+      P.push([17 + i * (300 / (AF_PTS - 1)), 66 + (i % 2 ? -1 : 1) * Math.max(0.03, v) * 54 * g, v]);
+    }
+    var head = live ? AF_PTS - 1 : at * (AF_PTS - 1), lit = function (j) { return live ? n - AF_PTS + j >= 0 : at > 0 && j <= head; };
+    var line = function (a, b, c, o) { if (b <= a) { return; } x.beginPath(); x.moveTo(P[a][0], P[a][1]); for (var j = a + 1; j <= b; j++) { x.lineTo(P[j][0], P[j][1]); } x.strokeStyle = rgba(c, o); x.lineWidth = 1.2; x.lineJoin = 'round'; x.stroke(); };
+    var first = live ? Math.max(0, AF_PTS - n) : 0, h = Math.floor(head);
+    if (live) { line(first, AF_PTS - 1, '#F6D58A', 0.6); } else if (at > 0) { line(0, h, '#F6D58A', 0.6); line(h, AF_PTS - 1, '#6F688A', 0.7); } else { line(0, AF_PTS - 1, peaks ? '#F6D58A' : '#6F688A', peaks ? 0.42 : 0.6); }
+    for (i = first; i < AF_PTS; i++) {
+      var on = lit(i) || (!live && !at && peaks), p = P[i], R = 2.6 + Math.min(1, p[2]) * 6.5;
+      if (on && p[2] > 0.22) { var hl = x.createRadialGradient(p[0], p[1], 0, p[0], p[1], R * 1.5); hl.addColorStop(0, 'rgba(246,213,138,.45)'); hl.addColorStop(1, 'rgba(246,213,138,0)'); x.fillStyle = hl; x.beginPath(); x.arc(p[0], p[1], R * 1.5, 0, 7); x.fill(); }
+      if (on) { starOn(x, p[0], p[1], R, '#FFE9B3'); } else { x.beginPath(); x.arc(p[0], p[1], 1.5, 0, 7); x.fillStyle = '#6F688A'; x.fill(); }
+    }
+    if ((at > 0 && at < 1) || live) {
+      var f = head - h, a = P[h], b = P[Math.min(AF_PTS - 1, h + 1)], gx = a[0] + (b[0] - a[0]) * f, gy = a[1] + (b[1] - a[1]) * f, gl = x.createRadialGradient(gx, gy, 0, gx, gy, 16);
+      gl.addColorStop(0, 'rgba(246,213,138,.75)'); gl.addColorStop(1, 'rgba(246,213,138,0)'); x.fillStyle = gl; x.beginPath(); x.arc(gx, gy, 16, 0, 7); x.fill();
+      glintOn(x, gx, gy, 14, '#FFF8E6');
+    }
+  }
+  // opening the screen, or picking another line: its voice unfolds from a still line
+  function afUnfold(delay) {
+    var c = afCur(), t0 = performance.now() + (delay || 0);
+    if (!c || !canMove($('af-wave'))) { return; }
+    var step = function (t) { if (AF.state !== 'idle' || afCur() !== c) { return; } var k = Math.min(1, Math.max(0, (t - t0) / 900)); afDraw(c.peaks, 0, null, 1 - Math.pow(1 - k, 3)); if (k < 1) { requestAnimationFrame(step); } };
+    requestAnimationFrame(step);
+  }
+  function afRecord() {
+    if (!window.MediaRecorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('This browser can’t record. Try Chrome.'); return; }
+    if (AF.state !== 'idle') { return; }
+    AF.state = 'ask';
+    navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).then(function (stream) {
+      if (current !== 'affirm' || navOpen) { stream.getTracks().forEach(function (t) { t.stop(); }); AF.state = 'idle'; return; }
+      var type = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].filter(function (t) { return MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t); })[0];
+      var rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined), parts = [];
+      AF.rec = rec; AF.stream = stream; AF.live = []; AF.keep = true; AF.state = 'rec'; AF.t0 = performance.now();
+      rec.ondataavailable = function (e) { if (e.data && e.data.size) { parts.push(e.data); } };
+      rec.onstop = function () { afDone(new Blob(parts, { type: rec.mimeType || type || 'audio/webm' })); };
+      var an = null, buf = null, last = 0, ctx = audio();
+      if (ctx) { an = ctx.createAnalyser(); an.fftSize = 1024; ctx.createMediaStreamSource(stream).connect(an); buf = new Uint8Array(an.fftSize); }
+      rec.start(250);
+      afRender();
+      var step = function (t) {
+        if (AF.state !== 'rec') { return; }
+        var s = (t - AF.t0) / 1000;
+        if (t - last > 70) {
+          last = t; var v = 0;
+          if (an) { an.getByteTimeDomainData(buf); var sum = 0; for (var i = 0; i < buf.length; i++) { var d = (buf[i] - 128) / 128; sum += d * d; } v = Math.min(1, Math.sqrt(sum / buf.length) * 5.5); }
+          AF.live.push(v); afDraw(null, 0, AF.live);
+          $('af-sub').textContent = Math.floor(s / 60) + ':' + pad(Math.floor(s) % 60);
+        }
+        if (s >= AF_MAX) { afStopRec(true); return; }
+        AF.raf = requestAnimationFrame(step);
+      };
+      AF.raf = requestAnimationFrame(step);
+    }).catch(function (err) {
+      AF.state = 'idle'; afRender();
+      toast(err && err.name === 'NotAllowedError' ? 'Allow the microphone to record your voice.' : 'Could not start the microphone.');
+    });
+  }
+  function afStopRec(keep) {
+    if (AF.state !== 'rec') { return; }
+    AF.keep = keep; AF.taken = (performance.now() - AF.t0) / 1000; AF.state = 'idle';
+    cancelAnimationFrame(AF.raf);
+    try { AF.rec.stop(); } catch (e) {}
+    AF.stream.getTracks().forEach(function (t) { t.stop(); });
+    AF.rec = AF.stream = null;
+    if (!keep) { afRender(); }
+  }
+  // the loudest moment in each of 36 slices, scaled so a quiet voice still shows
+  function afPeaks(live) {
+    var out = [], n = live.length, max = 0;
+    for (var i = 0; i < AF_PTS; i++) { var a = Math.floor(i * n / AF_PTS), b = Math.max(a + 1, Math.floor((i + 1) * n / AF_PTS)), m = 0; for (var j = a; j < b && j < n; j++) { m = Math.max(m, live[j]); } out.push(m); max = Math.max(max, m); }
+    return out.map(function (v) { return +(max > 0.02 ? Math.min(1, v / max) : 0.05).toFixed(3); });
+  }
+  function afDone(blob) {
+    if (!AF.keep) { return; }
+    if (AF.taken < 0.6 || !blob.size) { afRender(); toast('That was too short. Tap Record and say your line.'); return; }
+    var now = new Date(), row = { id: uid(), text: 'My line from ' + MONTHS[now.getMonth()] + ' ' + now.getDate(), at: now.toISOString(), dur: AF.taken, peaks: afPeaks(AF.live), blob: blob, demo: DEMO };
+    afDo('readwrite', function (st) { return st.put(row); }).then(function () {
+      AF.list.unshift(row); AF.cur = row.id; keepStorage(); afRender();
+      if (current === 'affirm' && !navOpen) { afUnfold(); afEdit(row, true); }
+    }, function () { afRender(); toast('This phone has no room to keep the recording.'); });
+  }
+  function afStopPlay() {
+    if (AF.state !== 'play') { return; }
+    AF.state = 'idle'; cancelAnimationFrame(AF.raf);
+    try { AF.audio.pause(); } catch (e) {}
+    URL.revokeObjectURL(AF.url); AF.audio = null; afRender();
+  }
+  function afPlay() {
+    var c = afCur();
+    if (!c) { return; }
+    afStopPlay();
+    AF.url = URL.createObjectURL(c.blob); AF.audio = new Audio(AF.url); AF.state = 'play';
+    var a = AF.audio, step = function () { if (AF.state !== 'play' || AF.audio !== a) { return; } afDraw(c.peaks, Math.min(0.999, Math.max(0.001, a.currentTime / Math.max(0.3, c.dur)))); AF.raf = requestAnimationFrame(step); };
+    a.onended = function () { if (AF.audio === a) { afStopPlay(); } };
+    a.play().then(function () { step(); }, function () { afStopPlay(); toast('Could not play it on this phone.'); });
+    afRender();
+  }
+  function afLeave() { afStopRec(true); afStopPlay(); }
+  function afEdit(row, fresh) {
+    if (!row || AF.state === 'rec') { return; }
+    afStopPlay();
+    AF.edit = row.id;
+    $('af-text').value = fresh ? '' : row.text; $('af-text').placeholder = fresh ? 'I have time.' : '';
+    $('af-edit-label').textContent = fresh ? 'What did you say?' : 'The words you said';
+    openSheet('sheet-aff', fresh ? 'af-text' : null);
+  }
+  $('af-save').addEventListener('click', function () {
+    var row = AF.list.filter(function (x) { return x.id === AF.edit; })[0], t = String($('af-text').value || '').trim();
+    closeSheet('sheet-aff');
+    if (!row || !t || t === row.text) { return; }
+    row.text = t.slice(0, 160);
+    afDo('readwrite', function (st) { return st.put(row); }).then(null, function () { toast('Could not save that on this phone.'); });
+    afRender(); rise($('af-say'), 0, 12);
+  });
+  $('af-del').addEventListener('click', function () {
+    var row = AF.list.filter(function (x) { return x.id === AF.edit; })[0];
+    closeSheet('sheet-aff');
+    if (!row) { return; }
+    AF.list = AF.list.filter(function (x) { return x !== row; }); afRender();
+    afDo('readwrite', function (st) { return st.delete(row.id); }).catch(function () {});
+    toast('Recording deleted.', { label: 'Undo', run: function () { AF.list.push(row); AF.list.sort(function (a, b) { return ms(b.at) - ms(a.at); }); AF.cur = row.id; afDo('readwrite', function (st) { return st.put(row); }).catch(function () {}); afRender(); afUnfold(); toast('Brought back.'); } });
+  });
+  $('af-main').addEventListener('click', function () { if (AF.state === 'rec') { afStopRec(true); } else if (AF.state === 'play') { afStopPlay(); } else if (afCur()) { afPlay(); } else { afRecord(); } });
+  $('af-second').addEventListener('click', function () { if (AF.state === 'rec') { afStopRec(false); } else { afRecord(); } });
+  // tap a line to hear it; hold one (or the one on top) to rename or delete it, like every entry in Still
+  (function () {
+    var timer = null, held = false, from = null;
+    var rowOf = function (e) { var b = e.target.closest('.aff-row'); return b ? AF.list.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0] : e.target.closest('#af-say') ? afCur() : null; };
+    var off = function () { clearTimeout(timer); if (from) { from.el.classList.remove('holding'); from = null; } };
+    [$('af-list'), $('af-say')].forEach(function (box) {
+      box.addEventListener('pointerdown', function (e) {
+        var row = rowOf(e); held = false;
+        if (!row || AF.state === 'rec') { return; }
+        from = { el: e.target.closest('.aff-row') || box, x: e.clientX, y: e.clientY }; from.el.classList.add('holding');
+        timer = setTimeout(function () { held = true; off(); try { if (navigator.vibrate) { navigator.vibrate(12); } } catch (err) {} afEdit(row); }, 520);
+      });
+      box.addEventListener('pointermove', function (e) { if (from && (Math.abs(e.clientX - from.x) > 10 || Math.abs(e.clientY - from.y) > 10)) { off(); } });
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (n) { box.addEventListener(n, off); });
+      box.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    });
+    $('af-list').addEventListener('click', function (e) { var row = rowOf(e); if (!row || held) { held = false; return; } afStopPlay(); AF.cur = row.id; afPlay(); $('af-list').parentNode.scrollTop = 0; });
+    $('af-say').addEventListener('keydown', function (e) { if (e.key === 'Enter' && afCur()) { e.preventDefault(); afEdit(afCur()); } });
+  })();
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden' && AF.state === 'rec') { afStopRec(true); } });
+
   /* ---------- Settings ---------- */
   var EXPORT_KEY = 'still2-last-export';
   function paintSettings() {
     if (!$('s-local')) { return; }
     paintCloseAt();
-    var P = practiceStats();
-    $('s-stats').innerHTML = '<span class="prof-head"><span class="prof-title">Your practice</span><span class="msr s-go">' + iconSvg('chevron_right') + '</span></span>' +
-      '<span class="prof-nums"><span><b class="won">' + P.won + '</b>' + (P.won === 1 ? 'day won' : 'days won') + '</span><span><b>' + P.streak + '</b>day streak</span><span><b>' + P.logged + '</b>' + (P.logged === 1 ? 'day logged' : 'days logged') + '</span></span>';
-    $('s-stats').setAttribute('aria-label', 'Your practice: ' + P.won + ' days won, a ' + P.streak + ' day streak, ' + P.logged + ' days logged. Opens Patterns.');
     $('s-local').setAttribute('aria-checked', LOCAL ? 'true' : 'false');
     $('s-local').disabled = DEMO;
-    $('s-local-sub').textContent = DEMO ? 'Paused for demo mode' : LOCAL ? 'On · save a copy now and then' : SYNC.user ? 'Off · backed up to your account' : 'Off';
+    $('s-local-sub').textContent = DEMO ? 'Paused for demo mode' : ''; $('s-local-sub').hidden = !DEMO;
     $('s-wipe').hidden = !(LOCAL && SYNC.user && sb && !DEMO);
-    var n = live(DB.moments).length + live(DB.mind).length, last = null;
+    var last = null;
     try { var li = localStorage.getItem(EXPORT_KEY); if (li) { last = new Date(li); } } catch (e) {}
-    $('s-export-sub').textContent = entryCount(n) + ' · ' + (last ? 'saved ' + ago(last) : 'not saved yet');
+    $('s-export-sub').textContent = last ? (dayKey(last) === dayKey(new Date()) ? 'Saved today' : 'Last on ' + MONTHS[last.getMonth()] + ' ' + last.getDate()) : 'Not saved yet';
+    paintCloud();
   }
-  $('s-stats').addEventListener('click', function () { go('patterns'); });
+  // The eclipse at the top of Settings and Account, with the diamond-ring flare it opens on
+  $('s-ecl').innerHTML = $('acct-ecl').innerHTML = ECL_SVG('', '100%');
+  function flareIn(box, delay) {
+    var q = function (x) { return box.querySelector(x); };
+    move(q('.c-body'), [{ transform: 'scale(.8)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, delay: delay });
+    move(q('.c-flare'), [{ opacity: 0, transform: 'scale(0) rotate(-40deg)' }, { opacity: 1, transform: 'scale(1.7) rotate(0deg)', offset: 0.45 }, { opacity: 1, transform: 'scale(1) rotate(0deg)' }], { duration: 900, delay: delay + 320 });
+    move(q('.c-sun'), [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: delay + 320 });
+  }
   var confirmRun = null;
   function confirmSheet(o) {
     $('c-title').textContent = o.title; $('c-text').textContent = o.text; $('c-ok').textContent = o.ok;
@@ -3516,8 +3823,9 @@
     if ($('sheet-plus').classList.contains('open')) { return; }
     var on = onPlusList();
     $('plus-go').textContent = on ? 'You’re on the list' : 'Join the waitlist';
-    $('plus-go').classList.toggle('tonal', on);
+    $('plus-go').disabled = on;
     openSheet('sheet-plus');
+    Array.prototype.forEach.call(document.querySelectorAll('.plus-list li'), function (li, i) { popIn(li.firstElementChild, 260 + i * 160, 1.6); rise(li.lastElementChild, 240 + i * 160, 8); });
   }
   $('plus-go').addEventListener('click', function () {
     try { localStorage.setItem(PLUS_KEY, new Date().toISOString()); } catch (e) {}
@@ -3535,7 +3843,7 @@
     setTimeout(function () { scrollKindTo(WRITE_ORDER.indexOf(k), true); }, reduceMotion ? 0 : 260);
   }
 
-  var RENDER = { write: renderWrite, gratitude: renderGratitude, mind: renderMind, patterns: renderPatterns, meditate: paintMed, review: renderReview, settings: paintSettings };
+  var RENDER = { write: renderWrite, gratitude: renderGratitude, mind: renderMind, patterns: renderPatterns, meditate: paintMed, review: renderReview, settings: paintSettings, affirm: afRender };
   function renderCurrent() {
     if (dirty[current] && RENDER[current]) { dirty[current] = 0; RENDER[current](); }
     else if (current === 'gratitude') { gTL.measure(); }
@@ -3543,8 +3851,11 @@
   }
   function show(id) {
     if (id !== current && current === 'review') { leaveReview(); }
+    if (id !== current && current === 'affirm') { afLeave(); }
     if (id !== 'write') { endCele(true); }
     if (id === 'review' && id !== current) { moonPlay = true; moonDelay = app.classList.contains('via-orb') ? 760 : 120; }
+    if (id === 'settings') { var sAt = app.classList.contains('via-orb') ? 620 : 80; flareIn($('s-ecl'), sAt); rise($('s-say'), sAt + 340, 14); rise($('s-say-sub'), sAt + 460, 8); }
+    if (id === 'affirm') { afLoad().then(function () { if (current === 'affirm' && AF.state === 'idle') { afRender(); afUnfold(app.classList.contains('via-orb') ? 560 : 60); } }); }
     if (id === 'patterns') { patAnim = true; patDelay = app.classList.contains('via-orb') ? 700 : 80; }
     current = id;
     Array.prototype.forEach.call(document.querySelectorAll('.page'), function (p) { p.classList.toggle('active', p.id === 'page-' + id); });
@@ -3552,7 +3863,7 @@
     renderCurrent();
     paintOrbLabels();
     if (id === 'write') { placeKindWheel(); fitWrite(); }
-    if (id === 'gratitude' || id === 'mind') { (id === 'gratitude' ? gTL : mTL).intro(app.classList.contains('via-orb') ? 760 : 80); }
+    if (id === 'gratitude' || id === 'mind') { var inAt = app.classList.contains('via-orb') ? 760 : 80; if (id === 'gratitude') { playSky(Math.max(0, inAt - 240)); } else { playKinds(inAt - 60); } (id === 'gratitude' ? gTL : mTL).intro(inAt + 160); }
   }
   // Moving between screens from a button inside a screen
   function go(id) {
@@ -3611,13 +3922,13 @@
   // fromBack: opened by back on a screen, so its step (eclipseStep) is already in place
   function openNav(fromBack) {
     if (navOpen) { return; }
-    stopListening(true);
+    stopListening(true); afLeave();
     navOpen = true;
     clearTimeout(gatherT); app.classList.remove('nav-gather');
     app.classList.add('nav-open');
     $('nav').setAttribute('aria-hidden', 'false');
     Array.prototype.forEach.call(moonEls, function (m) { m.tabIndex = 0; });
-    $('nav-settings').tabIndex = 0; $('nav-close').tabIndex = 0;
+    $('nav-settings').tabIndex = 0; $('nav-close').tabIndex = 0; $('nav-streak').tabIndex = 0;
     paintStreak();
     playWeek();
     playNudge();
@@ -3633,15 +3944,16 @@
     var c = $('nav-close'), g = $('nav-close-glow');
     g.hidden = c.hidden;
     if (c.hidden || !canMove(c)) { return; }
-    move(c, [{ opacity: 0, transform: 'translate(-50%,34px)' }, { opacity: 1, transform: 'translate(-50%,0)' }], { duration: 760, delay: 900, easing: 'cubic-bezier(.2, .8, .2, 1)' });
-    move(c.querySelector('.msr'), [{ transform: 'rotate(-60deg) scale(.6)' }, { transform: 'rotate(8deg) scale(1.15)', offset: 0.6 }, { transform: 'none' }], { duration: 900, delay: 1050 });
+    move(c, [{ opacity: 0, transform: 'translateY(34px)' }, { opacity: 1, transform: 'none' }], { duration: 760, delay: 900, easing: 'cubic-bezier(.2, .8, .2, 1)' });
+    setTimeout(function () { lapOnce(c); }, 1500);
+    move(c.querySelector('.moonx'), [{ transform: 'rotate(-60deg) scale(.6)' }, { transform: 'rotate(8deg) scale(1.15)', offset: 0.6 }, { transform: 'none' }], { duration: 900, delay: 1050 });
     move(g, [{ opacity: 0, transform: 'translateY(30px) scale(.6)' }, { opacity: 0.85, transform: 'none' }], { duration: 900, delay: 900, easing: 'ease-out' });
   }
   // A shooting star (version 27): about one open in five, a shooting star streaks across the sky behind the moons.
   // Version 28: they also cross the night sky behind Write, Gratitude, Master your Mind, Reflections, Meditate (not
   // during a sit) and Patterns at a random moment every 20 to 70 seconds, never while you type, while a sheet, the voice
   // blob or a celebration is showing, or when the phone asks for less motion (skyNext, skyCalm, #sky-shoot).
-  var SHOOT_ODDS = 0.2, SKY_PAGES = { write: 1, gratitude: 1, mind: 1, review: 1, meditate: 1, patterns: 1 }, skyTimer = 0;
+  var SHOOT_ODDS = 0.2, SKY_PAGES = { write: 1, gratitude: 1, mind: 1, review: 1, meditate: 1, patterns: 1, affirm: 1 }, skyTimer = 0;
   function shootStar(s, delay, high) {
     if (!canMove(s)) { return; }
     var W = app.clientWidth, H = app.clientHeight, fromLeft = Math.random() < 0.5;
@@ -3654,7 +3966,7 @@
   function maybeShoot() { if (Math.random() < SHOOT_ODDS) { shootStar($('nav-shoot'), 1300 + Math.random() * 1800, false); } }
   function skyCalm() {
     if (reduceMotion || document.visibilityState !== 'visible' || navOpen || !SKY_PAGES[current] || document.getElementById('boot')) { return false; }
-    if (document.querySelector('.sheet.open') || app.classList.contains('listening') || app.classList.contains('cele-on') || app.classList.contains('focus')) { return false; }
+    if (document.querySelector('.sheet.open') || app.classList.contains('listening') || app.classList.contains('cele-on') || app.classList.contains('focus') || AF.state === 'rec') { return false; }
     var a = document.activeElement;
     return !(a && (a.tagName === 'TEXTAREA' || a.tagName === 'INPUT'));
   }
@@ -3663,14 +3975,20 @@
     skyTimer = setTimeout(function () { if (skyCalm()) { shootStar($('sky-shoot'), 0, true); } skyNext(); }, ms || 20000 + Math.random() * 50000);
   }
   skyNext(12000 + Math.random() * 20000);
-  // Opening the eclipse (version 26): the streak's number rises and the week's seven stars light left to right,
-  // today's last (with its ring once the day is closed).
+  // Opening the eclipse: the streak's number rises and its star runs round the ring, drawing it as it goes
   function playWeek() {
-    var top = $('nav-streak').querySelector('.st-top');
-    if (!canMove(top)) { return; }
-    rise(top, 250, 14);
-    popStars($('st-week'), 480, 110);
-    rise($('st-note'), 1400, 6);
+    var el = $('nav-streak'), arc = el.querySelector('.st-arc'), head = el.querySelector('.st-head');
+    if (!canMove(el)) { return; }
+    if (streakLook() !== 'ring') {
+      rise(el.querySelector('.st-top'), 250, 14);
+      Array.prototype.forEach.call(el.querySelectorAll('.st-moons > span'), function (m, i) { popIn(m, 440 + i * 80, 1.3); });
+      rise(el.querySelector('.st-note'), 900, 6);
+      return;
+    }
+    move(el.querySelector('.st-num'), [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 480, delay: 260 });
+    if (arc) { move(arc, [{ strokeDashoffset: arc.getAttribute('data-k') }, { strokeDashoffset: 0 }], { duration: 1300, delay: 420, easing: 'cubic-bezier(.4, 0, .2, 1)' }); }
+    move(head, [{ opacity: 0, transform: 'rotate(0deg)' }, { opacity: 1, transform: 'rotate(' + (head.getAttribute('data-a') * 0.06).toFixed(1) + 'deg)', offset: 0.08 }, { opacity: 1, transform: 'rotate(' + head.getAttribute('data-a') + 'deg)' }], { duration: 1300, delay: 420, easing: 'cubic-bezier(.4, 0, .2, 1)' });
+    rise(el.querySelector('.st-label'), 420, 8); rise(el.querySelector('.st-note'), 1300, 6);
   }
   // Closing the eclipse (version 26): the moons drift home into it one by one, then it shrinks into its corner as
   // your screen comes back (the nav-gather styles). Not when a moon is tapped: that one grows into its screen.
@@ -3689,7 +4007,7 @@
     app.classList.remove('nav-open');
     $('nav').setAttribute('aria-hidden', 'true');
     Array.prototype.forEach.call(moonEls, function (m) { m.tabIndex = -1; });
-    $('nav-settings').tabIndex = -1; $('nav-close').tabIndex = -1;
+    $('nav-settings').tabIndex = -1; $('nav-close').tabIndex = -1; $('nav-streak').tabIndex = -1;
     paintOrbLabels();
     return true;
   }
@@ -3729,10 +4047,10 @@
       var dx = r.left + r.width / 2 - (h.left + h.width / 2), dy = r.top + r.height / 2 - (h.top + h.height / 2);
       move(head, [{ opacity: 0, transform: 'translate(' + dx.toFixed(0) + 'px,' + dy.toFixed(0) + 'px) scale(.42)' }, { opacity: 1, transform: 'translate(' + (dx * 0.5).toFixed(0) + 'px,' + (dy * 0.5).toFixed(0) + 'px) scale(.71)', offset: 0.3 }, { opacity: 1, transform: 'none' }], { duration: 760, delay: 330 });
     }
-    var sub = page.querySelector('.pagehead > p');
-    if (sub) { rise(sub, 760, 8); }
+    var main = page.querySelector('.pill-btn');
+    if (main && !main.disabled) { setTimeout(function () { lapOnce(main); }, 1200); }
     Array.prototype.forEach.call(page.children, function (el, i) {
-      if (el.classList.contains('pagehead') || el.classList.contains('topbar') || el.classList.contains('scroller') || el.classList.contains('listen') || el.classList.contains('w-wash') || el.classList.contains('m-wash') || el.classList.contains('patterns')) { return; }
+      if (el.classList.contains('pagehead') || el.classList.contains('topbar') || el.classList.contains('scroller') || el.classList.contains('listen') || el.classList.contains('w-wash') || el.classList.contains('m-wash') || el.classList.contains('patterns') || el.classList.contains('spill') || el.classList.contains('m-glow') || el.classList.contains('w-today') || el.classList.contains('stage') || el.classList.contains('kstars') || el.classList.contains('review')) { return; }
       rise(el, 720 + i * 50, 18);
     });
   }

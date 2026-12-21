@@ -19,20 +19,13 @@
     [[0.3, 0.22], [0.17, 0.48], [0.07, 0.85]].forEach(function (sp) { out += '<path d="' + arc(C, C, 62.9, a - sp[0], a + sp[0]) + '" fill="none" stroke="#FF6E57" stroke-width="' + (bold ? 7 : 1.6) + '" stroke-linecap="round" opacity="' + sp[1] + '"/>'; });
     return out;
   }
-  // the small eclipse in the corner: kept exactly as it was approved
+  // the small eclipse in the corner (version 30): the smooth gold eclipse of the celebration screens, with a clean rim and
+  // its star on the edge. The two gradients live in index.html (.defs), shared with the celebrations.
   function small() {
-    var r = rng(7), out = '';
-    for (var i = 0; i < 150; i++) {
-      var a = (i / 150) * Math.PI * 2 + (r() - 0.5) * 0.04, eq = Math.pow(Math.abs(Math.cos(a - EQ)), 3);
-      var L = (2 + Math.pow(r(), 2.2) * 9 + eq * Math.pow(r(), 1.6) * 15) * 2.4, w = (0.35 + r() * 0.6) * 2.6, d = w / 126.4, r0 = 63.2;
-      var op = 0.22 + r() * 0.36 + eq * 0.16;
-      out += '<path class="fl" style="--fd:' + f2(2.2 + r() * 3.5) + 's;--fo:' + f2(-r() * 5) + 's" d="M' + f2(C + r0 * Math.cos(a - d)) + ' ' + f2(C + r0 * Math.sin(a - d)) + ' L' + f2(C + (r0 + L) * Math.cos(a)) + ' ' + f2(C + (r0 + L) * Math.sin(a)) + ' L' + f2(C + r0 * Math.cos(a + d)) + ' ' + f2(C + r0 * Math.sin(a + d)) + 'Z" fill="#FFF1D6" fill-opacity="' + f2(op) + '"/>';
-    }
-    return '<svg class="ecl-small" viewBox="0 0 300 300" aria-hidden="true" focusable="false">' + out +
-      '<circle cx="150" cy="150" r="64" fill="none" stroke="#FFF4E0" stroke-width="5" opacity=".8"/>' +
-      '<g class="e-rot">' + rimGroup(true) + '</g>' +
-      '<circle cx="150" cy="150" r="61" fill="#040306"/>' +
-      '<g class="e-rot">' + sunGroup(2.4, true) + '</g></svg>';
+    var bx = f2(C + 64 * Math.cos(SUN)), by = f2(C + 64 * Math.sin(SUN)), g = function (r, w) { return 'M0-' + r + 'L' + w + '-' + w + ' ' + r + ' 0 ' + w + ' ' + w + ' 0 ' + r + '-' + w + ' ' + w + '-' + r + ' 0-' + w + '-' + w + 'Z'; };
+    return '<svg class="ecl-small" viewBox="0 0 300 300" aria-hidden="true" focusable="false"><circle cx="150" cy="150" r="110" fill="url(#c-corona)"/>' +
+      '<circle cx="150" cy="150" r="64" fill="#050409" stroke="#FFE9B3" stroke-width="3.6"/>' +
+      '<g class="e-rot"><g transform="translate(' + bx + ' ' + by + ')"><circle r="34" fill="url(#c-spark)"/><path d="' + g(45, 4.2) + '" fill="#FFF8E6"/><circle r="5.6" fill="#FFFEF8"/></g></g></svg>';
   }
   // the large eclipse: light that fades smoothly outward, the way a corona photographs
   function big() {
