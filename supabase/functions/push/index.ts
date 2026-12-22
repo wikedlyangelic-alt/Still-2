@@ -53,8 +53,8 @@ function sameSecret(a: string, b: string) {
 const PROMPTS: Record<string, string[]> = {
   morning: [
     "Good morning. What's one thing you're grateful for as the day begins?",
-    "Before the day gets busy, what's something good in your life right now?",
-    "Take one slow breath. What are you thankful for this morning?",
+    "Before the day gets busy, what's something you're grateful for this morning?",
+    "Stop. What are you thankful for this morning?",
   ],
   day: [
     "A quick pause. What's gone well so far today?",
@@ -71,18 +71,84 @@ const PROMPTS: Record<string, string[]> = {
 // Check-in questions (the morning and evening check-ins). Same kinds, same questions, same order as KINDS[kind].qs in app.js:
 // the notification sends the question's number and Write opens on it. Keep the two in step.
 const CHECKINS: Record<string, string[]> = {
-  others: ["Who did you think of today?", "Did you do something kind for someone?", "Who could use a message from you?", "How did you show up for someone?"],
-  resentful: ["Did anyone upset you so far today?", "What are you still holding onto?", "Who are you replaying an argument with?", "What felt unfair today?"],
-  selfish: ["Where did you put yourself first today?", "Did you take more than you gave?", "When did you only think of yourself?"],
-  afraid: ["What are you worried about right now?", "What’s weighing on you today?", "What are you avoiding?", "What feels uncertain right now?"],
-  dishonest: ["Were you fully honest today?", "Did you leave something out?", "Where did you pretend to be fine?", "Did you say yes when you meant no?"],
-  judging: ["Did you judge a person, place or idea?", "Who did you size up too quickly?", "What did you write off before trying?", "Where were you critical, not curious?"],
+  others: [
+    "Who did you think of today?",
+    "Did you do something kind for someone?",
+    "Who did you check in on today?",
+    "What did you do for a stranger today?",
+    "Who did you try to understand today?",
+    "Who did you try to comfort today?",
+    "Who did you try to empathize with today?",
+    "Who could use a message from you today?",
+    "Whose day did you make a little easier?",
+    "Who did you really listen to today?",
+  ],
+  resentful: [
+    "Did anyone upset you so far today?",
+    "Did someone do an injustice to you or someone else?",
+    "Who are you replaying an argument with?",
+    "What felt unfair today?",
+    "Who cut you off in traffic today?",
+    "What small thing irritated you today?",
+    "What did you expect from someone that didn’t happen?",
+    "What did someone say that you can’t let go of?",
+    "Who are you keeping score with?",
+    "Who do you wish had treated you differently?",
+  ],
+  selfish: [
+    "Where did you put yourself first today?",
+    "Did you try to get ahead at someone else’s expense?",
+    "Did you choose yourself and try to justify it today?",
+    "Who didn’t you make time for today?",
+    "Where did you want credit or attention?",
+    "Did you leave a mess or a job for someone else?",
+    "Where did you get impatient because things didn’t go your way?",
+    "Did you interrupt or talk over someone?",
+    "What did you keep to yourself that you could have shared?",
+    "Where did comfort win over doing the right thing?",
+  ],
+  afraid: [
+    "What are you worried about right now?",
+    "Who are you worried about impressing?",
+    "What are you avoiding?",
+    "What feels uncertain right now?",
+    "What are you afraid someone thinks of you?",
+    "What “what if” keeps running through your head?",
+    "Where did you play it safe today?",
+    "What are you afraid of losing?",
+    "What conversation are you dreading?",
+    "Where did you stay quiet when you wanted to speak up?",
+  ],
+  dishonest: [
+    "Did you tell a white lie today?",
+    "Did you embellish something today?",
+    "Where did you pretend to be fine with someone?",
+    "Did you say yes when you meant no?",
+    "Did you agree with something just to keep the peace?",
+    "Did you give an excuse that wasn’t the real reason?",
+    "Did you promise something you don’t plan to do?",
+    "Where did you act more sure than you felt?",
+    "Did you take credit you didn’t fully earn?",
+    "Were you honest with yourself today?",
+  ],
+  judging: [
+    "Did you judge a person, place or idea?",
+    "Who did you make assumptions about?",
+    "Who or what did you write off early?",
+    "Where were you critical, not curious?",
+    "Who did you compare yourself to today?",
+    "What did you assume someone meant?",
+    "Who did you judge by how they looked?",
+    "Where did you think you knew better?",
+    "Who did you label instead of trying to understand?",
+    "Were you hard on yourself today?",
+  ],
 };
 // What each check-in asks: a kind, and which of its questions fit (null = all of them).
 // Morning looks ahead (worries, who could use you); evening looks back on the day's frictions.
 const CHECKIN_ASKS: Record<"morning" | "evening", [string, number[] | null][]> = {
-  morning: [["afraid", null], ["others", [2]]],
-  evening: [["resentful", null], ["judging", null], ["selfish", null], ["dishonest", null], ["others", [0, 1, 3]]],
+  morning: [["afraid", null], ["others", [7]]],
+  evening: [["resentful", null], ["judging", null], ["selfish", null], ["dishonest", null], ["others", [0, 1, 2, 3, 4, 5, 6, 8, 9]]],
 };
 const CHECKIN_TITLE = { morning: "Morning check-in", evening: "Evening check-in" };
 

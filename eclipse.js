@@ -25,7 +25,7 @@
     var bx = f2(C + 64 * Math.cos(SUN)), by = f2(C + 64 * Math.sin(SUN)), g = function (r, w) { return 'M0-' + r + 'L' + w + '-' + w + ' ' + r + ' 0 ' + w + ' ' + w + ' 0 ' + r + '-' + w + ' ' + w + '-' + r + ' 0-' + w + '-' + w + 'Z'; };
     return '<svg class="ecl-small" viewBox="0 0 300 300" aria-hidden="true" focusable="false"><circle cx="150" cy="150" r="110" fill="url(#c-corona)"/>' +
       '<circle cx="150" cy="150" r="64" fill="#050409" stroke="#FFE9B3" stroke-width="3.6"/>' +
-      '<g class="e-rot"><g transform="translate(' + bx + ' ' + by + ')"><circle r="34" fill="url(#c-spark)"/><path d="' + g(45, 4.2) + '" fill="#FFF8E6"/><circle r="5.6" fill="#FFFEF8"/></g></g></svg>';
+      '<g class="e-rot"><g transform="translate(' + bx + ' ' + by + ')"><g class="e-spark"><circle r="34" fill="url(#c-spark)"/><path d="' + g(45, 4.2) + '" fill="#FFF8E6"/><circle r="5.6" fill="#FFFEF8"/></g></g></g></svg>';
   }
   // the large eclipse: light that fades smoothly outward, the way a corona photographs
   function big() {

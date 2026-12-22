@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 31; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 32; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -56,7 +56,7 @@
     // the medallion carries the day's number, so the heading says only which day it was and the line under it the count;
     // the full date shows once, in the line under the screen's title (version 19)
     var title = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff < 7 ? WEEKDAYS[d.getDay()] : md;
-    return { num: d.getDate(), title: title, sub: words(count) + ' ' + (count === 1 ? noun : noun + 's').replace('entrys', 'entries'), label: WEEKDAYS[d.getDay()] + ', ' + md };
+    return { num: d.getDate(), title: title, sub: words(count) + ' ' + (count === 1 ? noun : noun + 's'), label: WEEKDAYS[d.getDay()] + ', ' + md };
   }
 
   var toastTimer = null, toastAct = null;
@@ -85,7 +85,7 @@
   var DEMO_OWNER = 'ef3b1167-e0df-42d5-8044-618c1b9ff8b6';
   var DEMO = false, demoUnlocked = false;
   function loadReal() {
-    var db = { v: 1, moments: [], mind: [], reflections: [], reviews: [], importedV1: false };
+    var db = { v: 1, moments: [], mind: [], reflections: [], reviews: [], sits: [], importedV1: false };
     try {
       var raw = JSON.parse(localStorage.getItem(KEY) || 'null');
       if (raw && Array.isArray(raw.moments)) { db = raw; }
@@ -93,6 +93,7 @@
     if (!Array.isArray(db.mind)) { db.mind = []; }
     if (!Array.isArray(db.reflections)) { db.reflections = []; }
     if (!Array.isArray(db.reviews)) { db.reviews = []; }
+    if (!Array.isArray(db.sits)) { db.sits = []; }
     return db;
   }
   // Phone-only mode: the journal never leaves this phone. Nothing syncs while it is on (sign-in still works for reminders).
@@ -129,6 +130,7 @@
       if (!Array.isArray(DB.mind)) { DB.mind = []; }
       if (!Array.isArray(DB.reflections)) { DB.reflections = []; }
       if (!Array.isArray(DB.reviews)) { DB.reviews = []; }
+      if (!Array.isArray(DB.sits)) { DB.sits = makeSits(); }
     }
   } catch (e) {}
   var askedPersist = false;
@@ -155,7 +157,7 @@
     return m;
   }
   // Entries are always looked up by id: a sync can swap the object for a fresh copy.
-  function listFor(table) { return table === 'moments' ? DB.moments : table === 'reflections' ? DB.reflections : table === 'reviews' ? DB.reviews : DB.mind; }
+  function listFor(table) { return table === 'moments' ? DB.moments : table === 'reflections' ? DB.reflections : table === 'reviews' ? DB.reviews : table === 'sits' ? DB.sits : DB.mind; }
   function findEntry(table, id) { var l = listFor(table); for (var i = 0; i < l.length; i++) { if (l[i].id === id) { return l[i]; } } return null; }
   function touch(m) { m.updated_at = new Date().toISOString(); m.synced = false; delete m.stuck; if (m.kind || m.source) { freshenDay(m.at); } var ok = persist(); dirtyAll(); syncSoon(400); return ok; }
   // Removing marks the entry, so the removal backs up like any other change.
@@ -201,9 +203,16 @@
       cols: 'id,review_id,entry_id,entry_kind,entry_text,day,question,text,at,updated_at,deleted_at,server_updated_at',
       toRow: function (m) { return { id: m.id, review_id: m.review_id || null, entry_id: m.entry_id, entry_kind: m.entry_kind, entry_text: m.entry_text, day: m.day, question: m.question, text: m.text, at: m.at, updated_at: m.updated_at || m.at, deleted_at: m.deleted_at || null }; },
       fromRow: function (r) { return { id: r.id, review_id: r.review_id, entry_id: r.entry_id, entry_kind: r.entry_kind, entry_text: r.entry_text, day: r.day, question: r.question, text: r.text, at: r.at, updated_at: r.updated_at, synced: true }; }
+    },
+    // Time in Meditate (version 32), one per sit. One with sits > 1 carries over what a phone had counted before that.
+    sits: {
+      list: function () { return DB.sits; },
+      cols: 'id,at,minutes,sits,updated_at,deleted_at,server_updated_at',
+      toRow: function (m) { return { id: m.id, at: m.at, minutes: m.minutes, sits: m.sits || 1, updated_at: m.updated_at || m.at, deleted_at: m.deleted_at || null }; },
+      fromRow: function (r) { return { id: r.id, at: r.at, minutes: r.minutes, sits: r.sits || 1, updated_at: r.updated_at, synced: true }; }
     }
   };
-  var TABLE_NAMES = ['moments', 'mind_entries', 'reviews', 'reflections'];
+  var TABLE_NAMES = ['moments', 'mind_entries', 'reviews', 'reflections', 'sits'];
   var CURSORS = 'still2-cursors';
   var AUTH_HASH = '';
   if (/(^|[#&])(access_token|error_description)=/.test(location.hash)) {
@@ -231,8 +240,8 @@
     if (/non-2xx|FunctionsHttpError|FunctionsFetchError|FunctionsRelayError/i.test(m) || /^Functions/.test(String(err && err.name || ''))) { return 'The reminder service had a problem. Try again in a minute.'; }
     if (code === 'over_email_send_rate_limit' || /rate limit/i.test(m)) { return 'Too many emails in the last hour. Try again a little later.'; }
     if (code === 'otp_expired' || /expired|invalid|token/i.test(m)) { return 'That link or code has expired. Send yourself a new one.'; }
-    if (navigator.onLine === false || /fetch|network|load failed/i.test(m)) { return 'No connection right now. Your entries are safe on this phone.'; }
-    return m || 'Something went wrong. Your entries are safe on this phone.';
+    if (navigator.onLine === false || /fetch|network|load failed/i.test(m)) { return 'No connection right now. Your words are safe on this phone.'; }
+    return m || 'Something went wrong. Your words are safe on this phone.';
   }
   function mergeRow(table, row) {
     var T = TABLES[table], list = T.list();
@@ -285,8 +294,9 @@
   function syncNow() {
     if (DEMO || LOCAL || !sb || !SYNC.user) { return Promise.resolve(false); }
     if (SYNC.busy) { SYNC.again = true; return Promise.resolve(false); }
-    if (navigator.onLine === false) { setSync('error', 'No connection right now. Your entries are safe on this phone.'); return Promise.resolve(false); }
+    if (navigator.onLine === false) { setSync('error', 'No connection right now. Your words are safe on this phone.'); return Promise.resolve(false); }
     SYNC.busy = true;
+    var sent = allRows().filter(function (m) { return m.synced === false && !m.stuck && !m.deleted_at; });
     setSync('busy', '');
     var userId = SYNC.user.id;
     var chain = Promise.resolve();
@@ -303,6 +313,7 @@
         setSync('ok', '');
         dirtyAll();
         renderCurrent();
+        if (sent.some(function (m) { return m.synced; })) { backedUp(); }
         if (SYNC.again) { SYNC.again = false; return syncNow(); }
         return true;
       }).catch(function (err) {
@@ -330,10 +341,11 @@
       localStorage.removeItem(KEY + ':' + id);
     } catch (e) { return false; }
     if (!theirs || !Array.isArray(theirs.moments)) {
-      theirs = { v: 1, moments: [], mind: [], reflections: [], reviews: [], importedV1: true };
+      theirs = { v: 1, moments: [], mind: [], reflections: [], reviews: [], sits: [], importedV1: true };
       var c = readCursors(); Object.keys(c).forEach(function (t) { delete c[t][id]; });
       try { localStorage.setItem(CURSORS, JSON.stringify(c)); } catch (e) {}
     }
+    if (!Array.isArray(theirs.sits)) { theirs.sits = []; }
     theirs.owner = id; DB = theirs; persist(); afStamp(was);
     $('w-text').value = ''; mindDraft = ''; saveDraft(); clearRV(); fitWrite();
     dirtyAll(); renderCurrent();
@@ -367,12 +379,12 @@
   // The top of Settings says where the journal is kept; the Account row says whether you are signed in.
   function clockAt(d) { var k = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000); return (k === 0 ? 'at ' : k === 1 ? 'yesterday at ' : 'on ' + MONTHS[d.getMonth()] + ' ' + d.getDate() + ' at ') + timeLabel(d); }
   function keptWhere() {
-    if (DEMO) { return ['Demo mode is on.', 'Your own entries are put away safely.']; }
+    if (DEMO) { return ['Demo mode is on.', 'Your own journal is put away safely.']; }
     if (LOCAL) { return ['On this phone only.', 'Nothing is sent anywhere. Save a copy now and then.']; }
-    if (!SYNC.user) { return ['On this phone only.', 'Sign in to keep a copy safe.']; }
+    if (!SYNC.user) { return ['Not backed up yet.', 'Sign in to keep a copy safe.']; }
     if (SYNC.state === 'busy' && !SYNC.last) { return ['Backing up.', 'This takes a moment the first time.']; }
     if (SYNC.state === 'error') { return ['Not backed up yet.', 'It’s safe on this phone, and Still will try again.']; }
-    if (stuckCount()) { return ['Almost all backed up.', (stuckCount() === 1 ? 'One entry' : capital(words(stuckCount())) + ' entries') + ' couldn’t be copied to your account.']; }
+    if (stuckCount()) { return ['Almost all backed up.', (stuckCount() === 1 ? 'One moment' : capital(words(stuckCount())) + ' moments') + ' couldn’t be copied to your account.']; }
     return SYNC.last ? ['All backed up.', stop('Saved to your account ' + clockAt(SYNC.last))] : ['Not backed up yet.', 'It’s safe on this phone.'];
   }
   function paintCloud() {
@@ -397,7 +409,7 @@
     $('a-sync').hidden = DEMO || LOCAL;
     if (DEMO) {
       $('acct-title').textContent = 'Backup is paused.';
-      $('a-status').textContent = 'Demo mode is on. Your own entries come back when you turn it off.';
+      $('a-status').textContent = 'Demo mode is on. Your own journal comes back when you turn it off.';
     }
     $('a-msg').textContent = SYNC.msg || '';
     paintDemo();
@@ -453,7 +465,7 @@
     $('a-signout').addEventListener('click', function () {
       // This phone stops getting the account's reminders before it signs out.
       dropPushSub().then(function () { return sb.auth.signOut(); }).then(function () {
-        SYNC.msg = 'Signed out. Your entries stay on this phone.';
+        SYNC.msg = 'Signed out. Your journal stays on this phone.';
         $('a-codebox').hidden = true; $('a-code').value = '';
         $('a-send').textContent = 'Email me a code'; $('a-send').classList.remove('tonal');
         setUser(null);
@@ -477,7 +489,7 @@
       if (hp.access_token && hp.refresh_token) {
         sb.auth.setSession({ access_token: hp.access_token, refresh_token: hp.refresh_token }).then(function (res) {
           if (res.error) { toast(errText(res.error)); return; }
-          if (res.data && res.data.session) { setUser(res.data.session.user); toast('Signed in. Your entries are backing up.'); }
+          if (res.data && res.data.session) { setUser(res.data.session.user); toast('Signed in. Your journal is backing up.'); }
         });
       } else if (hp.error_description) {
         setTimeout(function () { toast(hp.error_description.replace(/\+/g, ' ')); }, 400);
@@ -495,7 +507,7 @@
     var row = $('a-demo'); if (!row) { return; }
     row.hidden = !demoAllowed();
     row.setAttribute('aria-checked', DEMO ? 'true' : 'false');
-    $('a-demo-sub').textContent = DEMO ? 'Anything written now is thrown away' : 'Sample entries for showing Still';
+    $('a-demo-sub').textContent = DEMO ? 'Anything written now is thrown away' : 'Sample moments for showing Still';
     $('w-demo').hidden = !DEMO;
   }
   function setDemo(on) {
@@ -514,7 +526,7 @@
     }
     if (!on) { afDo('readwrite', function (st) { AF.list.filter(function (x) { return x.demo; }).forEach(function (x) { st.delete(x.id); }); }).catch(function () {}); AF.list = AF.list.filter(function (x) { return !x.demo; }); }
     dirtyAll(); renderCurrent(); paintAccount();
-    toast(on ? 'Demo mode is on. Your own entries are put away safely.' : 'Demo mode is off. Your own entries are back.');
+    toast(on ? 'Demo mode is on. Your own journal is put away safely.' : 'Demo mode is off. Your own journal is back.');
     if (!on) { syncSoon(300); }
   }
   $('a-demo').addEventListener('click', function () { setDemo(!DEMO); });
@@ -535,6 +547,9 @@
   paintDemo();
 
   // Builds the sample journal fresh each time, ending at the current moment, so "today" always has entries.
+  function makeSits() {
+    return [2, 3, 5, 6, 9].map(function (back, i) { var d = new Date(Date.now() - back * 86400000); return { id: uid(), at: d.toISOString(), minutes: [10, 15, 10, 20, 12][i], sits: 1, updated_at: d.toISOString(), synced: true }; });
+  }
   function makeDemo() {
     var G = ["The first sip of coffee before anyone else was awake.", "A friend remembered I had a big meeting today and texted to wish me luck.", "Fresh snow on the mountains on the drive in.", "My partner made dinner without being asked.", "Finished my run even though it was pouring rain.", "The barista remembered my order.", "Mom called just to hear how my week was going.", "A long hug at the end of a hard day.", "Clean sheets and an early night.", "The cat fell asleep on my feet and kept them warm.", "Got through my whole inbox before lunch for once.", "Leftover soup that tasted even better the second day.", "Someone let me merge in heavy traffic and waved.", "A colleague gave me credit in front of the whole team.", "Rain on the window while I read for an hour.", "Being able to buy groceries without worrying about the total.", "Ten quiet minutes in the car before heading inside.", "Slept a full eight hours.", "A good conversation with my dad about nothing in particular.", "A hot shower after a cold walk.", "Laughed so hard at dinner that I cried.", "The sky turned completely orange at sunset.", "A podcast that changed how I think about patience.", "Fresh bread from the bakery down the street.", "That my parents are healthy.", "My body feels strong after a good week of training.", "An old friend reached out after two years.", "The quiet of the house early on a Sunday.", "Our team hit its number this week.", "A stranger held the door and actually smiled.", "I finally fixed the leaky tap myself.", "A walk by the water at lunch.", "My sister sent a photo that made my whole morning.", "Having work that challenges me.", "A warm coat on a freezing morning.", "The dog next door who greets me every single day.", "A slow breakfast with nowhere to be.", "Someone thanked me for something I'd forgotten I did.", "The smell of the forest after the rain.", "Making it to the gym when I really didn't want to.", "A home-cooked meal that actually turned out well.", "Getting a window seat on the bus.", "A kind message from my manager.", "The playlist that got me through the afternoon.", "That I have people I can call when things are hard.", "Watching the city lights come on from the balcony.", "A book I can't put down.", "Taking a deep breath before replying to a hard email.", "My partner's laugh.", "Being healthy enough to go for a long walk.", "A surprise coffee from a coworker.", "Clear skies for the first time all week.", "Getting to bed before eleven.", "The neighbour who shovelled our steps.", "A text from an old teacher.", "My favourite song came on in the grocery store.", "Being patient in a moment where I usually wouldn't be.", "A full fridge.", "A movie night on the couch under a big blanket.", "A good stretch after sitting all day.", "The first clementines of the season.", "A lunch meeting that turned into a real conversation.", "Feeling calm for most of the day.", "A kid on the bus waving at everyone.", "Fresh air with the window open.", "Knowing tomorrow is a slow day."];
     var OTHERS = ["Dropped off soup for my neighbour, who has been sick all week.", "Asked the new person on my team how they're settling in, and really listened.", "Sent my brother a message to say I'm proud of him.", "Let someone go ahead of me in line because they looked rushed.", "Called my grandma just to chat.", "Helped a friend move a couch on my day off.", "Left a good review for the small café down the street.", "Picked up groceries for my parents.", "Covered a coworker's shift so they could see their kid's game.", "Checked in on a friend who has been quiet lately.", "Donated the coats I don't wear anymore.", "Bought lunch for the person behind me.", "Listened to my partner vent without trying to fix anything.", "Gave a colleague the credit for an idea we worked on together.", "Held the elevator for someone carrying boxes.", "Shared what I've learned with a newer teammate.", "Texted my mom a photo from our walk.", "Thanked the bus driver on the way off."];
@@ -550,7 +565,7 @@
     var PLAN = [[3, 1, 2], [4, 0, 1], [2, 1, 3], [5, 2, 1], [4, 1, 2], [6, 1, 1], [3, 0, 2], [5, 2, 1], [9, 1, 1], [4, 1, 2], [5, 2, 0], [6, 1, 1], [4, 2, 1], [3, 1, 1]];
     var seed = 20261126;
     function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
-    var now = new Date(), db = { v: 1, moments: [], mind: [], reflections: [], reviews: [], importedV1: true, demo: true };
+    var now = new Date(), db = { v: 1, moments: [], mind: [], reflections: [], reviews: [], sits: makeSits(), importedV1: true, demo: true };
     var gi = 0, oi = 0, hi = 0, hk = { afraid: 0, judging: 0, dishonest: 0, selfish: 0, resentful: 0 };
     function times(dayStart, n, isToday) {
       var out = [], i;
@@ -967,7 +982,8 @@
   var STAR_D = 'M0-12L.85-2.1 3.4-3.4 2.1-.85 12 0 2.1.85 3.4 3.4.85 2.1 0 12-.85 2.1-3.4 3.4-2.1.85-12 0-2.1-.85-3.4-3.4-.85-2.1Z';
   function starSvg(x, y, R, fill) { return '<g transform="translate(' + x + ' ' + y + ') scale(' + (R / 12).toFixed(3) + ')" fill="' + fill + '"><path d="' + STAR_D + '"/><circle r="2.9"/></g>'; }
   // with its halo, as one group that can pop in on its own
-  function starGroup(x, y, R, c, core, cls) { return '<g class="' + (cls || 'sg') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (R * 1.15).toFixed(1) + '" fill="' + c + '" opacity=".2"/>' + starSvg(x, y, R, core) + '</g>'; }
+  // (version 32: the halo is a soft glow that fades to nothing, #halo in index.html; it used to be a flat disc)
+  function starGroup(x, y, R, core, cls) { return '<g class="' + (cls || 'sg') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (R * 1.5).toFixed(1) + '" fill="url(#halo)"/>' + starSvg(x, y, R, core) + '</g>'; }
   function popIn(el, at, peak) { return move(el, [{ opacity: 0, transform: 'scale(0) rotate(-50deg)' }, { opacity: 1, transform: 'scale(' + (peak || 1.5) + ') rotate(0deg)', offset: 0.45 }, { opacity: 1, transform: 'none' }], { duration: 620, delay: at || 0 }); }
 
   // One moon for the whole app: a picture of the full moon with its dark side drawn over it. q is how much is lit.
@@ -980,7 +996,7 @@
   }
   function moonGlow(q) { return q <= 0.001 ? '0' : (0.25 + 0.75 * q).toFixed(3); }
   function moonHtml(q, size, cls) {
-    return '<span class="moonx' + (size >= 60 ? ' big' : '') + (cls ? ' ' + cls : '') + '" style="--s:' + size + 'px;--mg:' + (size >= 60 ? moonGlow(q) : 0) + '" aria-hidden="true"><span class="mx-clip"><img src="moon.webp?v=' + VERSION + '" alt="" draggable="false"><svg viewBox="0 0 108 108" focusable="false"><path d="' + moonDark(q, 'r') + '" fill="url(#mx-dark)" fill-opacity=".97"/></svg></span></span>';
+    return '<span class="moonx' + (size >= 60 ? ' big' : '') + (cls ? ' ' + cls : '') + '" style="--s:' + size + 'px;--mg:' + (size >= 60 ? moonGlow(q) : 0) + '" aria-hidden="true"><span class="mx-clip"><img src="moon.webp?v=' + VERSION + '" alt="" draggable="false"><svg viewBox="0 0 108 108" focusable="false"><path d="' + moonDark(q, 'r') + '" fill="url(#mx-dark)" fill-opacity=".93"/></svg></span></span>';
   }
   function share01(f, p) { return f + p ? f / (f + p) : 0; }
 
@@ -1159,25 +1175,26 @@
   dirtyAll();
 
   // Gratitude, thinking of others and the five hard kinds, in the order the Write wheel shows them.
-  // qs: the questions Write rotates through for each kind. Check-in reminders ask the same questions by number:
-  // keep these lists in step with CHECKINS in supabase/functions/push/index.ts (same kinds, same order).
+  // qs: the questions Write rotates through for each kind (Andrew's own list, "Still prompts to rewrite", in since version 32).
+  // Check-in reminders ask the same questions by number: keep these lists in step with CHECKINS in
+  // supabase/functions/push/index.ts (same kinds, same order).
   var KINDS = {
-    gratitude: { label: 'Gratitude', short: 'gratitude', color: '#F6D58A', ask: 'Write it down, or say it out loud',
-      qs: ['What are you grateful for?', 'What made you smile today?', 'Who made today a little easier?', 'What went right today?', 'What’s a small thing you’d miss?'] },
-    others: { label: 'Thinking of others', short: 'thinking of others', color: '#93D6B1', ask: 'Who did you think of, and what did you do?',
-      qs: ['Who did you think of today?', 'Did you do something kind for someone?', 'Who could use a message from you?', 'How did you show up for someone?'] },
-    resentful: { label: 'Resentment', short: 'resentment', color: '#E6AFE0', ask: 'What happened, and what went unsaid?',
-      qs: ['Did anyone upset you so far today?', 'What are you still holding onto?', 'Who are you replaying an argument with?', 'What felt unfair today?'] },
-    selfish: { label: 'Selfishness', short: 'selfishness', color: '#F3B680', ask: 'Who carried it instead of you?',
-      qs: ['Where did you put yourself first today?', 'Did you take more than you gave?', 'When did you only think of yourself?'] },
-    afraid: { label: 'Afraid', short: 'fear', color: '#A4C5FF', ask: 'What were you protecting?',
-      qs: ['What are you worried about right now?', 'What’s weighing on you today?', 'What are you avoiding?', 'What feels uncertain right now?'] },
-    dishonest: { label: 'Dishonest', short: 'dishonesty', color: '#83D4DD', ask: 'What did you say, or leave out?',
-      qs: ['Were you fully honest today?', 'Did you leave something out?', 'Where did you pretend to be fine?', 'Did you say yes when you meant no?'] },
-    judging: { label: 'Judging', short: 'judgment', color: '#FFABA3', ask: 'Who or what, and what did you assume?',
-      qs: ['Did you judge a person, place or idea?', 'Who did you size up too quickly?', 'What did you write off before trying?', 'Where were you critical, not curious?'] },
-    // no longer offered; kept so any older entry still shows and counts
-    angry: { label: 'Angry', short: 'anger', color: '#D9A29A', ask: 'Where did it land, and on whom?', qs: ['What made you angry?'] },
+    gratitude: { label: 'Gratitude', short: 'gratitude', color: '#F6D58A', ask: 'Write it down, or tap the mic and say it',
+      qs: ['What are you grateful for?', 'What made you smile today?', 'What small thing happens every day that you appreciate or enjoy?', 'What’s something that went in your favor today?', 'What’s a small joy you indulged in today?', 'What’s something about your health you’re grateful for?', 'What’s something about your friends or family you’re grateful for?', 'What’s something about your job you are grateful for?', 'What’s something you have now that you once wished for?', 'What’s something about where you live that you’re grateful for?'] },
+    others: { label: 'Thinking of others', short: 'thinking of others', color: '#93D6B1', ask: 'Who did you think of and what did you do?',
+      qs: ['Who did you think of today?', 'Did you do something kind for someone?', 'Who did you check in on today?', 'What did you do for a stranger today?', 'Who did you try to understand today?', 'Who did you try to comfort today?', 'Who did you try to empathize with today?', 'Who could use a message from you today?', 'Whose day did you make a little easier?', 'Who did you really listen to today?'] },
+    resentful: { label: 'Resentment', short: 'resentment', color: '#E6AFE0', ask: 'What upset or frustrated you?',
+      qs: ['Did anyone upset you so far today?', 'Did someone do an injustice to you or someone else?', 'Who are you replaying an argument with?', 'What felt unfair today?', 'Who cut you off in traffic today?', 'What small thing irritated you today?', 'What did you expect from someone that didn’t happen?', 'What did someone say that you can’t let go of?', 'Who are you keeping score with?', 'Who do you wish had treated you differently?'] },
+    selfish: { label: 'Selfishness', short: 'selfishness', color: '#F3B680', ask: 'Where did you think only of yourself today?',
+      qs: ['Where did you put yourself first today?', 'Did you try to get ahead at someone else’s expense?', 'Did you choose yourself and try to justify it today?', 'Who didn’t you make time for today?', 'Where did you want credit or attention?', 'Did you leave a mess or a job for someone else?', 'Where did you get impatient because things didn’t go your way?', 'Did you interrupt or talk over someone?', 'What did you keep to yourself that you could have shared?', 'Where did comfort win over doing the right thing?'] },
+    afraid: { label: 'Fear', short: 'fear', color: '#A4C5FF', ask: 'Where did you have fear or feel afraid?',
+      qs: ['What are you worried about right now?', 'Who are you worried about impressing?', 'What are you avoiding?', 'What feels uncertain right now?', 'What are you afraid someone thinks of you?', 'What “what if” keeps running through your head?', 'Where did you play it safe today?', 'What are you afraid of losing?', 'What conversation are you dreading?', 'Where did you stay quiet when you wanted to speak up?'] },
+    dishonest: { label: 'Dishonesty', short: 'dishonesty', color: '#83D4DD', ask: 'Where were you dishonest or withholding the truth?',
+      qs: ['Did you tell a white lie today?', 'Did you embellish something today?', 'Where did you pretend to be fine with someone?', 'Did you say yes when you meant no?', 'Did you agree with something just to keep the peace?', 'Did you give an excuse that wasn’t the real reason?', 'Did you promise something you don’t plan to do?', 'Where did you act more sure than you felt?', 'Did you take credit you didn’t fully earn?', 'Were you honest with yourself today?'] },
+    judging: { label: 'Judgment', short: 'judgment', color: '#FFABA3', ask: 'Who or what, and what did you assume?',
+      qs: ['Did you judge a person, place or idea?', 'Who did you make assumptions about?', 'Who or what did you write off early?', 'Where were you critical, not curious?', 'Who did you compare yourself to today?', 'What did you assume someone meant?', 'Who did you judge by how they looked?', 'Where did you think you knew better?', 'Who did you label instead of trying to understand?', 'Were you hard on yourself today?'] },
+    // no longer offered; kept so anything older still shows and counts
+    angry: { label: 'Anger', short: 'anger', color: '#D9A29A', ask: 'Where did it land, and on whom?', qs: ['What made you angry?'] },
     // the locked last stop on the wheel: your own categories come with Still Plus
     own: { label: 'Write your own', short: 'your own', color: '#C9BEF4', ask: 'Your own categories and questions come with Still Plus', qs: ['Track what matters to you'] }
   };
@@ -1222,11 +1239,20 @@
   // its own star around them, with no line, so a day can hold as many as you write.
   var SKY3 = [[30, 56], [110, 26], [190, 50]];
   var SKYX = [[70, 10], [150, 72], [216, 16], [8, 20], [128, 60], [58, 80], [168, 6], [84, 54], [232, 74], [138, 2], [40, 28], [196, 88], [98, 86], [246, 44], [-14, 66], [112, -4]];
+  // more places than anyone fills in a day (version 32; it used to stop at 19 stars): each new one is found where there is room,
+  // always in the same order, so a star never moves
+  (function () {
+    var g = 3, r = function () { g = (g * 16807) % 2147483647; return g / 2147483647; }, all = SKY3.concat(SKYX), t = 0;
+    while (SKYX.length < 117 && t++ < 9000) {
+      var x = Math.round(-16 + r() * 252), y = Math.round(-14 + r() * 102), room = SKYX.length < 40 ? 13 : SKYX.length < 70 ? 10 : 8;
+      if (all.every(function (p) { return Math.hypot(p[0] - x, p[1] - y) > room; })) { SKYX.push([x, y]); all.push([x, y]); }
+    }
+  })();
   function skySvg(n, w) {
     var html = '<svg class="sky3" viewBox="0 0 220 84" width="' + w + '" height="' + Math.round(w * 84 / 220) + '" overflow="visible" aria-hidden="true" focusable="false">', i;
     for (i = 0; i < 2; i++) { html += '<path class="sl" d="M' + SKY3[i].join(' ') + 'L' + SKY3[i + 1].join(' ') + '" stroke="' + (n > i + 1 ? '#F6D58A' : '#6F688A') + '" stroke-width="1.2" stroke-linecap="round" opacity="' + (n > i + 1 ? '.55' : '.4') + '"/>'; }
-    for (i = 0; i < 3; i++) { html += i < n ? starGroup(SKY3[i][0], SKY3[i][1], i === 2 ? 17 : 14, '#F6D58A', i === 2 ? '#FFF8E6' : '#FFE9B3') : '<circle class="st-slot" cx="' + SKY3[i][0] + '" cy="' + SKY3[i][1] + '" r="4.4" fill="var(--bg)" stroke="#6F688A" stroke-width="1.3"/>'; }
-    for (i = 3; i < Math.min(n, 3 + SKYX.length); i++) { html += starGroup(SKYX[i - 3][0], SKYX[i - 3][1], 6 + (i * 7) % 4, '#F6D58A', '#FFE9B3'); }
+    for (i = 0; i < 3; i++) { html += i < n ? starGroup(SKY3[i][0], SKY3[i][1], i === 2 ? 17 : 14, i === 2 ? '#FFF8E6' : '#FFE9B3') : '<circle class="st-slot" cx="' + SKY3[i][0] + '" cy="' + SKY3[i][1] + '" r="4.4" fill="var(--bg)" stroke="#6F688A" stroke-width="1.3"/>'; }
+    for (i = 3; i < Math.min(n, 3 + SKYX.length); i++) { html += starGroup(SKYX[i - 3][0], SKYX[i - 3][1], (n > 30 ? 4.4 : 6) + (i * 7) % 4, '#FFE9B3'); }
     return html + '</svg>';
   }
   function paintToday(fresh) {
@@ -1292,12 +1318,12 @@
     fitWrite();
     $('w-text-label').textContent = k === 'gratitude' ? 'Your moment' : 'What happened';
     var ask = $('w-ask'), q = question(k);
-    var paintQ = function () { ask.textContent = q; ask.classList.toggle('long', q.length > 28); };
+    var paintQ = function () { ask.textContent = q; ask.classList.toggle('long', q.length > 28); ask.classList.toggle('longer', q.length > 48); };
     if (changed && !quiet && !reduceMotion) {
       // the old question lifts away, the new one slides up into its place, and the kind's colour spreads from the wheel
       ask.classList.add('out');
       setTimeout(function () { paintQ(); ask.classList.remove('out'); ask.classList.add('in'); void ask.offsetWidth; ask.classList.remove('in'); }, 150);
-      spreadColour(K.color); lapOnce($('w-save'));
+      spreadColour(K.color); // the picked kind's own ring runs its lap (app.css, kwLap); the Save button stays still
     } else { paintQ(); }
     if (changed && !quiet) { try { if (navigator.vibrate) { navigator.vibrate(10); } } catch (e) {} }
   }
@@ -1390,7 +1416,7 @@
       '<circle class="c-sun" cx="30" cy="29" r="2.6" fill="#FFFEF8"/></svg>';
   };
   function starG(x, y, r, last) {
-    return '<g class="c-star' + (last ? ' last' : '') + '"><circle class="c-halo" cx="' + x + '" cy="' + y + '" r="' + (r * 2.9) + '" fill="#F6D58A"/>' +
+    return '<g class="c-star' + (last ? ' last' : '') + '"><circle class="c-halo" cx="' + x + '" cy="' + y + '" r="' + (r * 4.2) + '" fill="url(#halo)"/>' +
       (last ? '<path class="c-twinkle" d="M' + x + ' ' + (y - 22) + ' L' + (x + 2) + ' ' + (y - 2) + ' L' + (x + 22) + ' ' + y + ' L' + (x + 2) + ' ' + (y + 2) + ' L' + x + ' ' + (y + 22) + ' L' + (x - 2) + ' ' + (y + 2) + ' L' + (x - 22) + ' ' + y + ' L' + (x - 2) + ' ' + (y - 2) + ' Z" fill="#FFF8E6"/>' : '') +
       starSvg(x, y, r * 2.7, last ? '#FFF8E6' : '#FFE9B3') + '</g>';
   }
@@ -1428,7 +1454,7 @@
     var title = q('.c-title'), sub = q('.c-sub');
     var pop = function (g, at, peak) {
       move(g, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(' + (peak || 1.5) + ')', offset: 0.45 }, { opacity: 1, transform: 'scale(1)' }], { duration: 620, delay: at, fill: 'both' });
-      move(g.querySelector('.c-halo'), [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 0.45, transform: 'scale(1.5)', offset: 0.4 }, { opacity: 0.2, transform: 'scale(1)' }], { duration: 900, delay: at, fill: 'both' });
+      move(g.querySelector('.c-halo'), [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'scale(1.5)', offset: 0.4 }, { opacity: 0.85, transform: 'scale(1)' }], { duration: 900, delay: at, fill: 'both' });
     };
     var glow = function (at) { move(q('.c-glow'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.05)', offset: 0.45 }, { opacity: 0.6, transform: 'scale(1)' }], { duration: 1500, delay: at, fill: 'both' }); };
     var twinkle = function (t, at) { if (t) { move(t, [{ opacity: 0, transform: 'scale(0) rotate(-45deg)' }, { opacity: 1, transform: 'scale(1.5) rotate(0deg)', offset: 0.5 }, { opacity: 0.9, transform: 'scale(1) rotate(0deg)' }], { duration: 760, delay: at, fill: 'both' }); } };
@@ -1838,17 +1864,17 @@
     var groups = groupByDay(list);
     if (!groups.length) {
       var msg = mFilter === 'all' ? 'When something pulls you off course, or you do something kind for someone, log it here.' : 'When it comes up, write it down and it lands here.';
-      mTL.render('<div class="empty"><p>' + esc(msg) + '</p><button type="button" class="pill-btn"' + (mFilter === 'all' ? '' : ' style="--b:' + KINDS[mFilter].color + '"') + ' data-add="1">Add an entry</button></div>');
+      mTL.render('<div class="empty"><p>' + esc(msg) + '</p><button type="button" class="pill-btn"' + (mFilter === 'all' ? '' : ' style="--b:' + KINDS[mFilter].color + '"') + ' data-add="1">Add a moment</button></div>');
       return;
     }
     var html = '';
     groups.slice(0, daysShown.mind).forEach(function (g) {
-      var info = dayInfo(g.date, g.items.length, 'entry');
+      var info = dayInfo(g.date, g.items.length, 'moment');
       html += '<div class="tl-day" data-node data-day="' + g.key + '" data-label=""><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         var k = KINDS[m.kind] || KINDS.others;
-        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="entry. Hold to edit or share" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + (mFilter === 'all' ? '<b>' + esc(k.label) + '</b>, ' : '') + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
+        html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit or share" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + (mFilter === 'all' ? '<b>' + esc(k.label) + '</b>, ' : '') + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
         html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
@@ -2050,6 +2076,11 @@
     openSheet('sheet-edit');
     fitEditText();
   }
+  // the keyboard came up and the screen got shorter: the bubble moves up so Save stays in reach (version 32)
+  window.addEventListener('resize', function () {
+    var b = $('edit-bubble');
+    if ($('sheet-edit').classList.contains('open')) { b.style.top = Math.max(8, Math.min(parseFloat(b.style.top) || 96, app.clientHeight - b.offsetHeight - 10)) + 'px'; }
+  });
   $('edit-save').addEventListener('click', function () {
     if (!editing) { return; }
     var m = findEntry(editing.table, editing.id), text = String($('edit-text').value || '').trim();
@@ -2084,7 +2115,7 @@
     editing = null; closeSheet('sheet-edit');
     if (el && letGo(el)) { setTimeout(function () { var before = tlSnap(tl); renderCurrent(); tlFlip(tl, before); }, 600); } else { renderCurrent(); }
     if (snap) {
-      toast(table === 'moments' ? 'Moment deleted.' : 'Entry deleted.', { label: 'Undo', run: function () {
+      toast('Moment deleted.', { label: 'Undo', run: function () {
         restoreEntry(table, snap); toast('Brought back.');
         var t2 = activeTL(), before = tlSnap(t2);
         renderCurrent(); bringBack(t2, before, snap.id);
@@ -2188,16 +2219,16 @@
   // Change the words (version 29, Andrew's ask): the top line and the entry's words can be changed before sharing.
   // A changed top line is remembered for that kind (SH.tags, saved with the share prefs); changed words are for this
   // picture only (SH.text). Neither ever touches the journal.
-  var SH = { table: null, id: null, corner: 'bl', bal: true, photo: null, photoUrl: null, busy: false, e: null, dark: false, darkSet: false, tags: {}, text: null, words: false };
+  var SH = { table: null, id: null, corner: 'bl', bal: false, photo: null, photoUrl: null, busy: false, e: null, dark: false, darkSet: false, tags: {}, text: null, words: false };
   try {
     var shPrefs = JSON.parse(localStorage.getItem(SHARE_KEY) || '{}') || {};
     if (/^([tb][lr]|c)$/.test(shPrefs.corner)) { SH.corner = shPrefs.corner; }
-    if (shPrefs.bal === false) { SH.bal = false; }
+    if (shPrefs.balance === true) { SH.bal = true; } // off unless you turn it on (version 32): a stranger can't read it, and it says you had a hard moment
     if (shPrefs.tags && typeof shPrefs.tags === 'object') {
       Object.keys(shPrefs.tags).forEach(function (k) { if (KINDS[k] && typeof shPrefs.tags[k] === 'string') { SH.tags[k] = shPrefs.tags[k].slice(0, 48); } });
     }
   } catch (e) {}
-  function keepShare() { try { localStorage.setItem(SHARE_KEY, JSON.stringify({ corner: SH.corner, bal: SH.bal, tags: SH.tags })); } catch (e) {} }
+  function keepShare() { try { localStorage.setItem(SHARE_KEY, JSON.stringify({ corner: SH.corner, balance: SH.bal, tags: SH.tags })); } catch (e) {} }
   // ideas for the top line, by kind; '' means no top line
   function tagIdeas(kind, today) {
     var K = KINDS[kind], list = kind === 'gratitude' ? [today ? 'Today I’m grateful for' : 'I was grateful for', 'Grateful for', 'Thankful for', 'Today’s gratitude', 'Counting my blessings'] :
@@ -2218,7 +2249,7 @@
     var n = Object.keys(seen).filter(function (k) { return k <= key; }).length;
     var gold = kind === 'gratitude', tag = SH.tags[kind] != null ? SH.tags[kind] : label, own = SH.text != null && SH.text.trim() ? SH.text.trim() : m.text;
     return {
-      text: own, orig: m.text, kind: kind, key: key, label: tag.trim(), defLabel: label, today: today, future: c.future, past: c.past, dayN: Math.max(1, n),
+      text: own, orig: m.text, kind: kind, key: key, label: tag.trim(), defLabel: label, today: today, future: lightOf(c), past: c.past, dayN: Math.max(1, n),
       line: gold ? '#F6D58A' : K.color, hi: gold ? '#FFF1CC' : hexMix(K.color, '#FFFFFF', 0.6),
       tag: gold ? '#FFE9B3' : hexMix(K.color, '#FFFFFF', 0.45), star: gold ? '#FFF8E6' : hexMix(K.color, '#FFFFFF', 0.85)
     };
@@ -2660,6 +2691,7 @@
     $('d-run').textContent = med.running ? 'End early' : 'Begin';
     $('d-run').classList.toggle('running', med.running);
     $('d-shape').classList.toggle('breathing', med.running);
+    paintSat();
     setWheelIdx(MIN_OPTS.indexOf(med.mins), true);
     if (current === 'meditate') { scrollWheelTo(wheelIdx, false); }
   }
@@ -2820,6 +2852,8 @@
   }
   function finishMed(done, fromBack) {
     if (!med.running) { return; }
+    // the time you sat counts even when you end early, from the first full minute (version 32)
+    var sat = done ? med.mins : Math.min(med.mins, Math.floor((Date.now() - (med.end - med.mins * 60000)) / 60000));
     clearInterval(med.timer); med.timer = null; med.running = false;
     stopAmbient();
     if (done) { ring(med.bell); }
@@ -2831,22 +2865,39 @@
     $('d-sub').textContent = med.mins === 1 ? 'minute' : 'minutes';
     $('d-clock').textContent = done ? '0:00' : med.mins + ':00';
     paintMoon(done ? 1 : IDLE_PHASE, done ? 1 : 0);
-    if (done) { stillness(med.mins); }
+    if (sat >= 1) { stillness(sat, done); }
+    paintSat();
   }
   // Stillness finished (version 25): when a session runs to its end, a light runs once round the 60 marks, a ring of
-  // light leaves the full moon, and the words under it say how long you sat. Your first sit and each new full hour
-  // (counted on this phone, `still2-med-log`) get their own line. It clears after a few seconds or on Begin.
+  // light leaves the full moon, and the words under it say how long you sat. Your first sit and each new full hour get their own
+  // line. It clears after a few seconds or on Begin. Every sit is kept and backed up (version 32, DB.sits); the total shows on
+  // Meditate and in Patterns.
   var MED_LOG = 'still2-med-log', stillTimer = null;
-  function stillness(mins) {
-    var log = {};
-    try { log = JSON.parse(localStorage.getItem(MED_LOG) || '{}') || {}; } catch (e) {}
-    var before = +log.minutes || 0, sessions = (+log.sessions || 0) + 1, after = before + mins, hours = Math.floor(after / 60);
-    try { localStorage.setItem(MED_LOG, JSON.stringify({ sessions: sessions, minutes: after })); } catch (e) {}
+  function satTotal() { return live(DB.sits).reduce(function (t, s) { t.minutes += s.minutes || 0; t.sits += s.sits || 1; return t; }, { minutes: 0, sits: 0 }); }
+  function satWords(m) { var h = Math.floor(m / 60), r = m % 60; return h ? plural(h, 'hour') + (r ? ' ' + plural(r, 'minute') : '') : plural(m, 'minute'); }
+  function paintSat() { var t = satTotal(), el = $('d-total'); el.textContent = t.minutes ? satWords(t.minutes) + ' of stillness so far' : ''; }
+  // what this phone had counted before version 32 comes along as one row
+  (function () {
+    if (DEMO) { return; }
+    try {
+      var old = JSON.parse(localStorage.getItem(MED_LOG) || 'null');
+      if (!old || !(old.minutes > 0)) { return; }
+      var now = new Date().toISOString();
+      DB.sits.push({ id: uid(), at: now, minutes: Math.min(100000, Math.round(old.minutes)), sits: Math.max(1, Math.min(100000, old.sessions | 0)), updated_at: now, synced: false });
+      if (persist()) { localStorage.removeItem(MED_LOG); } else { DB.sits.pop(); }
+    } catch (e) {}
+  })();
+  function stillness(mins, full) {
+    var was = satTotal(), now = new Date().toISOString();
+    DB.sits.unshift({ id: uid(), at: now, minutes: mins, sits: 1, updated_at: now, synced: false });
+    persist(); keepStorage(); dirtyAll(); syncSoon(400);
+    var after = was.minutes + mins, hours = Math.floor(after / 60);
     $('d-cele-t').textContent = (mins === 1 ? '1 minute' : mins + ' minutes') + ' of stillness.';
-    $('d-cele-s').textContent = sessions === 1 ? 'Your first sit.' : hours > Math.floor(before / 60) ? (hours === 1 ? 'That makes your first full hour.' : 'That makes ' + hours + ' hours of stillness.') : 'Full moon. Well sat.';
+    $('d-cele-s').textContent = !was.sits ? 'Your first sit.' : hours > Math.floor(was.minutes / 60) ? (hours === 1 ? 'That makes your first full hour.' : 'That makes ' + hours + ' hours of stillness.') : full ? 'Full moon. Well sat.' : 'It all counts.';
     var c = $('d-cele'), box = c.parentNode;
     c.hidden = false; box.classList.add('sat');
-    if (canMove(c)) {
+    if (canMove(c) && !full) { rise($('d-cele-t'), 500, 12); rise($('d-cele-s'), 640, 8); }
+    else if (canMove(c)) {
       Array.prototype.forEach.call(tickEls, function (t, i) { move(t, [{ opacity: 0.2 }, { opacity: 1, offset: 0.6 }, { opacity: 0.9 }], { duration: 360, delay: 150 + i * 13, easing: 'ease', fill: 'backwards' }); });
       move($('d-wave'), [{ opacity: 0.9, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(1.7)' }], { duration: 1200, delay: 950, easing: 'cubic-bezier(0, 0, .3, 1)', fill: 'none' });
       move($('d-moon').firstChild, [{ transform: 'scale(1)' }, { transform: 'scale(1.05)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 800, delay: 900, fill: 'none' });
@@ -2879,14 +2930,14 @@
     if (document.visibilityState === 'visible' && med.running && !med.lock) { keepAwake(); }
   });
 
-  // Patterns (version 30). On top, the last seven days as moons (each lit by that day's share of choosing the future) and
-  // the days won; then the figures; then what came up, two ways to look at it: By day (a star for every kind and day, bigger
-  // the more there were) and Totals (a line of light per kind with its star at the head). The choice stays on the phone.
-  var PV_KEY = 'still2-pattern-view', patView = 'days';
-  try { if (localStorage.getItem(PV_KEY) === 'totals') { patView = 'totals'; } } catch (e) {}
+  // Patterns (versions 30 and 32). On top, the last seven days as moons (each lit by that day's share of light: gratitude, thinking
+  // of others, and the hard moments you sat with) and the days won; then the figures; then what came up, a star for every kind
+  // and day, bigger the more there were, with the week's total beside each row.
+  try { localStorage.removeItem('still2-pattern-view'); } catch (e) {}
   function weekDays() {
     var out = [], t = todayStart();
-    for (var i = 6; i >= 0; i--) { var d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - i); out.push({ date: d, key: dayKey(d), c: dayCounts(d), today: !i }); }
+    var all = allCounts();
+    for (var i = 6; i >= 0; i--) { var d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - i); out.push({ date: d, key: dayKey(d), c: all[dayKey(d)] || blankCounts(), today: !i }); }
     return out;
   }
   function weekRow(days, moonOf, size, label) {
@@ -2898,20 +2949,20 @@
   function renderPatterns() {
     if (barsIO) { barsIO.disconnect(); barsIO = null; }
     var W = weekDays(), P = practiceStats(), html;
-    var logged = W.filter(function (d) { return d.c.future + d.c.past; }), won = logged.filter(function (d) { return d.c.future > d.c.past; }), lost = logged.filter(function (d) { return d.c.future < d.c.past; }), even = logged.length - won.length - lost.length;
+    var any = function (c) { return lightOf(c) + c.past; }, logged = W.filter(function (d) { return any(d.c); }), won = logged.filter(function (d) { return wonDay(d.c); }), lost = logged.filter(function (d) { return lightOf(d.c) < d.c.past; }), even = logged.length - won.length - lost.length;
     var name = function (d) { return d.today ? 'Today' : WEEKDAYS[d.date.getDay()]; };
     var say = !logged.length ? 'Nothing logged yet.' : !won.length ? 'No days won yet.' : capital(words(won.length)) + (won.length === 1 ? ' day won.' : ' days won.');
     var sub = !logged.length ? 'Write a few moments and this week fills in.' : won.length === logged.length ? (won.length === 7 ? 'The whole week went to the future.' : 'Every day you wrote on this week went to the future.') :
       lost.length && lost.length < 3 ? listOf(lost.map(name)) + ' went to the past' + (won.length ? '. The rest of the week went to the future.' : '.') :
-      even && !lost.length ? 'The other ' + (even === 1 ? 'day was' : words(even) + ' were') + ' even.' : 'A day is won when choosing the future beats repeating the past.';
-    html = weekRow(W, function (d) { return d.c.future + d.c.past ? [d.c.future, d.c.past] : null; }, 36, 'The last seven days: ' + W.map(function (d) { return name(d) + (d.c.future + d.c.past ? ' ' + d.c.future + ' to ' + d.c.past : ' nothing logged'); }).join('; ')) +
+      even && !lost.length ? 'The other ' + (even === 1 ? 'day was' : words(even) + ' were') + ' even.' : 'A day is won when it holds more light than past.';
+    html = weekRow(W, function (d) { return any(d.c) ? [lightOf(d.c), d.c.past] : null; }, 36, 'The last seven days: ' + W.map(function (d) { return name(d) + (any(d.c) ? ' ' + lightOf(d.c) + ' to ' + d.c.past : ' nothing logged'); }).join('; ')) +
       '<p class="say">' + esc(say) + '</p><p class="say-sub">' + esc(sub) + '</p>';
-    var fig = function (n, t) { return '<div class="pp-fig"><b>' + n + '</b><span>' + esc(t) + '</span></div>'; };
+    var fig = function (n, t) { return '<div class="pp-fig"><b>' + n + '</b><span>' + esc(t) + '</span></div>'; }, hrs = P.minutes >= 120, sat = hrs ? Math.floor(P.minutes / 60) : P.minutes;
     html += '<div class="pp-figs">' + fig(P.streak, (P.streak === 1 ? 'day in a row' : 'days in a row') + (P.streak && P.streak >= P.best ? ', your longest yet' : P.best ? '. Your longest is ' + P.best : '')) +
       fig(P.won, (P.won === 1 ? 'day won' : 'days won') + (P.logged ? ', of the ' + P.logged + ' you’ve logged' : '')) +
-      fig(P.three, (P.three === 1 ? 'day' : 'days') + ' that reached three gratitudes') + '</div>';
-    html += '<h2 class="pp-h">What came up this week</h2><div class="pp-tabs" role="group" aria-label="Show it">' + [['days', 'By day'], ['totals', 'Totals']].map(function (v) { return '<button type="button" class="chip" data-view="' + v[0] + '" aria-pressed="' + (patView === v[0]) + '"><i></i>' + v[1] + '</button>'; }).join('') + '</div><div id="p-week" style="align-self:stretch"></div>';
-    html += '<h2 class="pp-h">Talk it through</h2><p class="pp-p">A counsellor that reads what keeps showing up and helps you work through it. It will listen and reflect back. It won’t replace a therapist. Coming in a later build.</p>';
+      (P.turned ? fig(P.turned, 'hard ' + (P.turned === 1 ? 'moment' : 'moments') + ' turned to light') : '') +
+      (P.minutes ? fig(sat, (hrs ? 'hours' : sat === 1 ? 'minute' : 'minutes') + ' of stillness') : '') + '</div>';
+    html += '<h2 class="pp-h">What came up this week</h2><div id="p-week" style="align-self:stretch"></div>';
     $('p-body').innerHTML = html;
     paintWeek(patAnim);
     if (patAnim) { patAnim = false; playPatterns(patDelay); }
@@ -2926,21 +2977,13 @@
     var box = $('p-week'), rows = weekTotals(), W = weekDays(), html;
     if (!box) { return; }
     wait = wait && canMove(box) && 'IntersectionObserver' in window;
-    if (patView === 'days') {
-      html = '<div class="pg" role="img" aria-label="' + esc(rows.map(function (r) { return r.name + ' ' + (r.n ? times(r.n) : 'not at all'); }).join('; ')) + '"><span></span>' + W.map(function (d) { return '<span class="pg-d' + (d.today ? ' today' : '') + '">' + WEEKDAYS[d.date.getDay()].charAt(0) + '</span>'; }).join('') + '<span></span>';
-      rows.forEach(function (r) {
-        html += '<span>' + esc(r.name) + '</span>' + r.days.map(function (n) { return '<span class="pg-c' + (n ? ' on' : '') + '"' + (n ? ' style="--c:' + r.c + ';--k:' + [0.6, 0.72, 0.84, 0.94, 1.04][Math.min(5, n) - 1] + '"><i></i>' : '>') + '</span>'; }).join('') + '<span class="pg-t" data-to="' + r.n + '">' + (wait ? 0 : r.n) + '</span>';
-      });
-      html += '</div>';
-    } else {
-      var some = rows.filter(function (r) { return r.n; }), none = rows.filter(function (r) { return !r.n; }), max = Math.max.apply(null, some.map(function (r) { return r.n; }).concat([1]));
-      html = some.length ? '<div class="pp-bars' + (wait ? ' wait' : '') + '">' + some.map(function (r) {
-        return '<div class="stat" style="--c:' + r.c + ';--w:' + Math.round(r.n / max * 100) + '%"><div class="stat-top"><span>' + esc(KINDS[r.k].label) + '</span><span class="stat-n" data-to="' + r.n + '">' + (wait ? 0 : r.n) + '</span></div><div class="stat-bar"><span class="stat-fill"></span><span class="stat-run"><i></i></span></div></div>';
-      }).join('') + '</div>' + (none.length ? '<p class="pp-none">None this week: ' + esc(listOf(none.map(function (r) { return r.name.toLowerCase(); }))) + '.</p>' : '') : '<p class="pp-none">Nothing logged in the last seven days.</p>';
-    }
-    box.innerHTML = html;
+    html = '<div class="pg" role="img" aria-label="' + esc(rows.map(function (r) { return r.name + ' ' + (r.n ? times(r.n) : 'not at all'); }).join('; ')) + '"><span></span>' + W.map(function (d) { return '<span class="pg-d' + (d.today ? ' today' : '') + '">' + WEEKDAYS[d.date.getDay()].charAt(0) + '</span>'; }).join('') + '<span></span>';
+    rows.forEach(function (r) {
+      html += '<span>' + esc(r.name) + '</span>' + r.days.map(function (n) { return '<span class="pg-c' + (n ? ' on' : '') + '"' + (n ? ' style="--c:' + r.c + ';--k:' + [0.6, 0.72, 0.84, 0.94, 1.04][Math.min(5, n) - 1] + '"><i></i>' : '>') + '</span>'; }).join('') + '<span class="pg-t" data-to="' + r.n + '">' + (wait ? 0 : r.n) + '</span>';
+    });
+    box.innerHTML = html + '</div>';
     if (!wait) { return; }
-    if (patView === 'days') { Array.prototype.forEach.call(box.querySelectorAll('.pg-c i'), function (i) { i.style.opacity = 0; }); }
+    Array.prototype.forEach.call(box.querySelectorAll('.pg-c i'), function (i) { i.style.opacity = 0; });
     if (barsIO) { barsIO.disconnect(); }
     barsIO = new IntersectionObserver(function (es) {
       if (!es.some(function (x) { return x.isIntersecting; })) { return; }
@@ -2949,39 +2992,18 @@
     }, { threshold: 0.35 });
     barsIO.observe(box.firstChild);
   }
+  // the week lights up a column at a time, like dusk moving across the sky; each row's count ticks up with it
   function playPatWeek(delay) {
     var box = $('p-week');
-    if (patView === 'days') {
-      // the week lights up a column at a time, like dusk moving across the sky; each row's count ticks up with it
-      Array.prototype.forEach.call(box.querySelectorAll('.pg-c'), function (c, i) {
-        var star = c.querySelector('i');
-        if (!star) { return; }
-        var k = getComputedStyle(c).getPropertyValue('--k').trim() || '1', day = i % 7, row = Math.floor(i / 7);
-        star.style.opacity = '';
-        move(star, [{ opacity: 0, transform: 'scale(0) rotate(-80deg)' }, { opacity: 1, transform: 'scale(' + (k * 1.7).toFixed(2) + ') rotate(0deg)', offset: 0.42 }, { opacity: 1, transform: 'scale(' + k + ')' }], { duration: 640, delay: delay + day * 150 + row * 38 });
-      });
-      Array.prototype.forEach.call(box.querySelectorAll('.pg-t'), function (n, i) { var to = +n.getAttribute('data-to'); if (to) { countUp(n, to, delay + i * 38, 1150); } else { n.textContent = '0'; } });
-      return;
-    }
-    var card = box.querySelector('.pp-bars');
-    if (!card) { return; }
-    card.classList.remove('wait');
-    Array.prototype.forEach.call(card.querySelectorAll('.stat'), function (st, i) {
-      var at = delay + i * 170, ease = 'cubic-bezier(.25, .1, .2, 1)', run = st.querySelector('.stat-run'), n = st.querySelector('.stat-n');
-      move(st.querySelector('.stat-fill'), [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 1300, delay: at, easing: ease });
-      move(run, [{ opacity: 0, transform: 'translateX(-100%)' }, { opacity: 1, transform: 'translateX(-88%)', offset: 0.08 }, { opacity: 1, transform: 'none' }], { duration: 1300, delay: at, easing: ease });
-      move(run.firstChild, [{ transform: 'scale(1)' }, { transform: 'scale(1.7)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 480, delay: at + 1180, fill: 'none' });
-      countUp(n, +n.getAttribute('data-to'), at, 1300);
+    Array.prototype.forEach.call(box.querySelectorAll('.pg-c'), function (c, i) {
+      var star = c.querySelector('i');
+      if (!star) { return; }
+      var k = getComputedStyle(c).getPropertyValue('--k').trim() || '1', day = i % 7, row = Math.floor(i / 7);
+      star.style.opacity = '';
+      move(star, [{ opacity: 0, transform: 'scale(0) rotate(-80deg)' }, { opacity: 1, transform: 'scale(' + (k * 1.7).toFixed(2) + ') rotate(0deg)', offset: 0.42 }, { opacity: 1, transform: 'scale(' + k + ')' }], { duration: 640, delay: delay + day * 150 + row * 38 });
     });
+    Array.prototype.forEach.call(box.querySelectorAll('.pg-t'), function (n, i) { var to = +n.getAttribute('data-to'); if (to) { countUp(n, to, delay + i * 38, 1150); } else { n.textContent = '0'; } });
   }
-  $('p-body').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-view]');
-    if (!b || b.getAttribute('data-view') === patView) { return; }
-    patView = b.getAttribute('data-view');
-    try { localStorage.setItem(PV_KEY, patView); } catch (err) {}
-    Array.prototype.forEach.call(b.parentNode.children, function (x) { x.setAttribute('aria-pressed', String(x === b)); });
-    paintWeek(true);
-  });
   // Opening Patterns (versions 26 and 30): the week's moons rise one by one and wane to their phase, the words follow, the
   // three figures count up, then the week below lights up once you can see it.
   var patAnim = false, patDelay = 0, barsIO = null;
@@ -3011,18 +3033,10 @@
   // choosing the future (gratitude, thinking of others) than repeating the past (the hard kinds). The streak is the one
   // on the open eclipse (gratitude days, one rest day in any seven); the best streak follows the same rule.
   function practiceStats() {
-    var days = {}, first = null;
-    function bump(at, kind) {
-      var d = dayOf(new Date(at)), k = dayKey(d), x = days[k] = days[k] || { f: 0, p: 0, g: 0 };
-      if (kind === 'gratitude') { x.f++; x.g++; } else if (kind === 'others') { x.f++; } else if (HARD.indexOf(kind) >= 0) { x.p++; }
-      if (!first || d < first) { first = d; }
-    }
-    live(DB.moments).forEach(function (m) { bump(m.at, 'gratitude'); });
-    live(DB.mind).forEach(function (m) { if (KINDS[m.kind]) { bump(m.at, m.kind); } });
-    var keys = Object.keys(days), won = 0, three = 0;
-    keys.forEach(function (k) { if (days[k].f > days[k].p) { won++; } if (days[k].g >= 3) { three++; } });
-    var st = streakInfo();
-    return { logged: keys.length, won: won, three: three, streak: st.count, best: Math.max(st.count, bestStreak(st.has)), first: first, st: st };
+    var days = allCounts(), keys = Object.keys(days), won = 0, turned = 0;
+    keys.forEach(function (k) { if (wonDay(days[k])) { won++; } turned += days[k].turned; });
+    var st = streakInfo(), sat = satTotal();
+    return { logged: keys.length, won: won, turned: turned, minutes: sat.minutes, streak: st.count, best: Math.max(st.count, bestStreak(st.has)) };
   }
   // The longest streak (version 31): the streak as it would have read at the end of every day you wrote on, and the biggest
   // of those. The old forward count could spend a rest day differently from the streak, so "your longest" could shrink.
@@ -3042,21 +3056,32 @@
   }
 
   /* ---------- Reflections (the nightly review) ---------- */
-  // Tonight: the day's future-vs-past line, then pick moments and answer one question about each.
-  // Log: every closed night, newest first, with its balance and answers. Answers live only here, not under the entries.
-  // Closing a night saves a review (the day's counts); each reflection keeps a copy of the entry it was about.
+  // One moment a night (version 32). Tonight offers one moment, from the kind that came up most today, the hard kinds first; you
+  // sit with it, ask for another, or just close the day. A hard moment you answer a question about turns to light: it stops
+  // counting as repeating the past, and the shadow on tonight's moon pulls back. Logging something hard never costs you twice.
+  // Log: every closed day, newest first, with its balance and answers. Answers live only here, not under the moments.
+  // Closing a day saves a review (the day's counts); each reflection keeps a copy of the moment it was about.
   // Before 4 a.m. "tonight" is still the day before.
+  // The questions: one for each kind, and two for the three kinds where asking why tends to keep people circling. There, the
+  // concrete question and Andrew's own take turns; which one a moment gets never changes once it has been picked for it.
   var RQ = {
-    gratitude: 'Why did this make you grateful?',
-    others: 'How did it feel to do this for them?',
-    angry: 'Next time, how would you like to respond?',
-    dishonest: 'What would honesty have sounded like?',
-    judging: 'What might you have missed by judging so quickly?',
-    afraid: 'What is one small step you could take anyway?',
-    selfish: 'What would the generous choice have been?',
-    resentful: 'In the future, how would you handle this differently?'
+    gratitude: ['Why did this make you grateful?'],
+    others: ['How did it feel to do this for them?'],
+    resentful: ['In the future, how would you handle this differently?'],
+    selfish: ['What could you have done instead?'],
+    afraid: ['What exactly were you afraid would happen?', 'Why did this make you afraid?'],
+    dishonest: ['What were you protecting by not saying it?', 'Why wasn’t the truth your first choice?'],
+    judging: ['What did you assume, and what else could be true?', 'Why did you judge this the way you did?'],
+    angry: ['Next time, how would you like to respond?']
   };
-  var RV = { tab: 'tonight', step: 'pick', picked: {}, queue: [], i: 0, day: null, drafts: {}, saved: {}, review: null };
+  function rqFor(e) {
+    var was = reflMap()[e.id], L = RQ[e.kind] || RQ.gratitude, h = 0, s = String(e.id);
+    if (was && was.question) { return was.question; }
+    for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) >>> 0; }
+    return L[h % L.length];
+  }
+  // step: pick (tonight's one moment) → step (its question) → turned (the moon answers) → done (the day folds into the moon)
+  var RV = { tab: 'tonight', step: 'pick', id: null, day: null, drafts: {}, last: null, from: null, spark: null, fold: false, moving: false };
   function reviewDay() { return todayStart(); }
   function keyDate(k) { var p = String(k).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
   function dayEntries(day) {
@@ -3065,37 +3090,47 @@
     live(DB.mind).forEach(function (m) { if (keyOf(m.at) === k && KINDS[m.kind]) { out.push({ id: m.id, kind: m.kind, text: m.text, at: m.at }); } });
     return out.sort(function (a, b) { return ms(a.at) - ms(b.at); });
   }
-  // Choosing the future = gratitude + thinking of others. Repeating the past = angry, afraid, selfish, resentful.
+  // Choosing the future = gratitude + thinking of others. Repeating the past = the hard kinds. Turned = hard ones you sat with.
+  function isHard(k) { return HARD.indexOf(k) >= 0; }
+  function blankCounts() { var c = { future: 0, past: 0, turned: 0 }; COUNT_KINDS.forEach(function (k) { c[k] = 0; }); return c; }
+  function bump(c, kind, id, refl) { c[kind]++; if (!isHard(kind)) { c.future++; } else if (refl[id]) { c.turned++; } else { c.past++; } }
   function dayCounts(day) {
-    var c = {};
-    COUNT_KINDS.forEach(function (k) { c[k] = 0; });
-    dayEntries(day).forEach(function (e) { c[e.kind] = (c[e.kind] || 0) + 1; });
-    c.future = c.gratitude + c.others;
-    c.past = HARD.reduce(function (n, k) { return n + c[k]; }, 0);
+    var c = blankCounts(), refl = reflMap();
+    dayEntries(day).forEach(function (e) { bump(c, e.kind, e.id, refl); });
     return c;
   }
+  // every day you wrote on, counted in one pass
+  function allCounts() {
+    var days = {}, refl = reflMap(), of = function (at) { var k = keyOf(at); return days[k] = days[k] || blankCounts(); };
+    live(DB.moments).forEach(function (m) { bump(of(m.at), 'gratitude', m.id, refl); });
+    live(DB.mind).forEach(function (m) { if (KINDS[m.kind]) { bump(of(m.at), m.kind, m.id, refl); } });
+    return days;
+  }
+  function lightOf(c) { return c.future + c.turned; }
+  function litOf(c) { return share01(lightOf(c), c.past); }
+  function wonDay(c) { return lightOf(c) > c.past; }
   function reviewFor(key) {
     var best = null;
     DB.reviews.forEach(function (r) { if (r.day === key && !r.deleted_at && (!best || ms(r.updated_at) > ms(best.updated_at))) { best = r; } });
     return best;
   }
-  // Save the night's balance (one review per night; closing again refreshes it)
+  function storedCounts(c) { var counts = { turned: c.turned }; COUNT_KINDS.forEach(function (k) { counts[k] = c[k]; }); return counts; }
+  // Save the day's balance (one review per day; closing again refreshes it)
   function closeDay(day) {
-    var key = dayKey(day), c = dayCounts(day), counts = {}, now = new Date().toISOString(), r = reviewFor(key);
-    COUNT_KINDS.forEach(function (k) { counts[k] = c[k]; });
+    var key = dayKey(day), c = dayCounts(day), counts = storedCounts(c), now = new Date().toISOString(), r = reviewFor(key);
     if (r) { r.future = c.future; r.past = c.past; r.counts = counts; r.at = now; touch(r); return r; }
     r = { id: uid(), day: key, future: c.future, past: c.past, counts: counts, at: now, updated_at: now, synced: false };
     DB.reviews.unshift(r);
     persist(); keepStorage(); dirtyAll(); syncSoon(400);
     return r;
   }
-  // A moment written, moved or deleted after its night was closed updates that night's numbers, so the Log and Tonight agree
-  function freshenDay(at) {
-    var key = keyOf(at), r = reviewFor(key);
+  // A moment written, moved, deleted or sat with after its day was closed updates that day's numbers, so the Log and Tonight agree
+  function freshenDay(at) { freshenKey(keyOf(at)); }
+  function freshenKey(key) {
+    var r = reviewFor(key);
     if (!r) { return; }
-    var c = dayCounts(keyDate(key)), counts = {};
-    COUNT_KINDS.forEach(function (k) { counts[k] = c[k]; });
-    if (r.future === c.future && r.past === c.past && JSON.stringify(r.counts) === JSON.stringify(counts)) { return; }
+    var c = dayCounts(keyDate(key)), counts = storedCounts(c), was = r.counts || {};
+    if (r.future === c.future && r.past === c.past && Object.keys(counts).every(function (k) { return (was[k] || 0) === counts[k]; })) { return; }
     r.future = c.future; r.past = c.past; r.counts = counts; r.updated_at = new Date().toISOString(); r.synced = false;
   }
   // the newest reflection for each entry
@@ -3109,30 +3144,42 @@
     return map;
   }
   function saveReflection(e, text) {
-    var r = reflMap()[e.id], now = new Date().toISOString();
+    var r = reflMap()[e.id], now = new Date().toISOString(), key = dayKey(RV.day), rev = reviewFor(key);
     if (r) {
-      if (r.text === text && r.entry_text === e.text) { return; }
-      r.text = text; r.entry_text = e.text; r.question = RQ[e.kind]; if (RV.review) { r.review_id = RV.review.id; }
-      touch(r);
-      return;
+      if (r.text === text && r.entry_text === e.text) { return true; }
+      r.text = text; r.entry_text = e.text; if (rev) { r.review_id = rev.id; }
+      return touch(r);
     }
-    DB.reflections.unshift({ id: uid(), review_id: RV.review ? RV.review.id : null, entry_id: e.id, entry_kind: e.kind, entry_text: e.text, day: dayKey(RV.day), question: RQ[e.kind], text: text, at: now, updated_at: now, synced: false });
-    persist(); keepStorage(); dirtyAll(); syncSoon(400);
+    DB.reflections.unshift({ id: uid(), review_id: rev ? rev.id : null, entry_id: e.id, entry_kind: e.kind, entry_text: e.text, day: key, question: rqFor(e), text: text, at: now, updated_at: now, synced: false });
+    freshenKey(key);
+    if (!persist()) { DB.reflections.shift(); freshenKey(key); return false; }
+    keepStorage(); dirtyAll(); syncSoon(400);
+    return true;
   }
-  function entryCount(n) { return n === 1 ? '1 entry' : n + ' entries'; }
   // Tonight's moon (versions 22–23, Andrew's pick from "Still: Reflections balance ideas"): the day's balance as a moon.
   // It ends lit on the left, the way a waning moon is: the lit share is choosing the future out of everything you
-  // logged today, and the dark right side is repeating the past. Each time Reflections opens it runs one way only, like a
+  // logged today (hard moments you sat with count as light), and the dark right side is the rest. Each time Reflections opens it runs one way only, like a
   // real month in a couple of seconds: new moon, waxing (lit from the right) to full, then waning (the shadow comes in
   // from the right) until it reaches tonight's phase, slowing as it gets close (`playMoon`). The edge between light and
   // dark only ever moves right to left.
   // Version 30: it is the one moon the whole app uses (moonHtml), and the dark side is one path redrawn as it moves.
   var moonPlay = false, moonDelay = 0, moonUntil = 0, moonWait = 0;
-  function forPast(f, p) { return capital(f ? words(f) : 'none') + ' for the future, ' + (p ? words(p) : 'none') + ' for the past.'; }
-  function moonBlock(f, p, after) {
-    var q = share01(f, p), empty = !f && !p;
-    var head = empty ? 'A new moon so far.' : !p ? 'A full moon tonight.' : q > 0.6 ? 'Mostly lit tonight.' : q >= 0.4 ? 'Half lit tonight.' : 'Mostly in shadow tonight.';
-    return '<div class="moonbal" data-q="' + q.toFixed(4) + '">' + moonHtml(q, 116) + '<p class="say">' + head + '</p><p class="say-sub">' + esc((empty ? '' : forPast(f, p)) + (after || '')) + '</p></div>';
+  function balLine(c) { return capital(c.future ? words(c.future) : 'none') + ' for the future, ' + (c.turned ? words(c.turned) + ' turned, ' : '') + (c.past ? words(c.past) : 'none') + ' for the past.'; }
+  function moonWords(c) { var q = litOf(c); return !lightOf(c) && !c.past ? 'A new moon so far.' : !c.past ? 'A full moon tonight.' : q > 0.6 ? 'Mostly lit tonight.' : q >= 0.4 ? 'Half lit tonight.' : 'Mostly in shadow tonight.'; }
+  // the moon goes from one share of light to another
+  function turnMoon(mx, from, to, dur, delay) {
+    var path = mx && mx.querySelector('path');
+    if (!path) { return; }
+    var set = function (q) { path.setAttribute('d', moonDark(q, 'r')); if (mx.classList.contains('big')) { mx.style.setProperty('--mg', moonGlow(q)); } };
+    if (reduceMotion) { set(to); return; }
+    var t0 = performance.now() + (delay || 0);
+    set(from);
+    requestAnimationFrame(function step(t) {
+      if (!path.isConnected) { return; }
+      var u = Math.min(1, Math.max(0, (t - t0) / dur));
+      set(from + (to - from) * (1 - Math.pow(1 - u, 3)));
+      if (u < 1) { requestAnimationFrame(step); }
+    });
   }
   function playMoon(delay) {
     var box = $('rv-body').querySelector('.moonbal'), mx = box && box.querySelector('.moonx');
@@ -3154,20 +3201,21 @@
     };
     draw(0); requestAnimationFrame(step);
     var full = L <= 1 ? 1 : 1 - Math.pow(1 - 1 / L, 0.25), T = HOLD + MOVE;
-    // the moon comes forward a little as it fills and settles back as it wanes; the words wait for it to settle
+    // the moon comes forward a little as it fills and settles back as it wanes; the words arrive while it turns
     move(mx, [{ transform: 'scale(.94)' }, { transform: 'scale(.94)', offset: HOLD / T }, { transform: 'scale(1.06)', offset: (HOLD + full * MOVE) / T }, { transform: 'scale(1)' }], { duration: T, delay: D, easing: 'cubic-bezier(.25, .1, .25, 1)' });
-    rise(box.querySelector('.say'), D + T - 420, 12);
-    rise(box.querySelector('.say-sub'), D + T - 300, 8);
+    risePick(D + 520);
+  }
+  function risePick(at) {
+    Array.prototype.forEach.call($('rv-body').querySelectorAll('.moonbal .say, .moonbal .say-sub, .tn-card, .tn-acts > *'), function (el, i) { rise(el, at + i * 90, i ? 8 : 12); });
   }
   function nightName(day) {
     var diff = Math.round((todayStart() - startOfDay(day)) / 86400000);
-    return (diff === 0 ? 'Today' : diff === 1 ? 'Last night' : WEEKDAYS[day.getDay()]) + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
+    return (diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : WEEKDAYS[day.getDay()]) + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
   }
   function nightShort(day) {
     var diff = Math.round((reviewDay() - startOfDay(day)) / 86400000);
-    return diff === 0 ? 'Tonight' : diff === 1 ? 'Last night' : diff < 7 ? WEEKDAYS[day.getDay()] : MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
+    return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff < 7 ? WEEKDAYS[day.getDay()] : MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
   }
-  function startLabel(n) { return n ? 'Reflect on ' + (n === 1 ? 'this one' : words(n)) : 'Pick a few moments'; }
   function closedAt(r) { var d = new Date(r.at || r.updated_at); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
   // Tabs glide (version 26): one star rolls along the line to the tab you pick (transform only), and the page slides in from
   // the side you went: Log from the right, Tonight from the left. Back between them glides too.
@@ -3186,78 +3234,154 @@
     else { u.style.transform = tr; }
     ulTab = RV.tab;
   }
+  // Tonight's moments still waiting, in the order they are offered: hard kinds first, the kind that came up most first, and
+  // inside a kind the newest first. A moment you have already answered for isn't offered again.
+  function tonightList(day) {
+    var refl = reflMap(), n = {}, last = {}, list = dayEntries(day);
+    list.forEach(function (e) { n[e.kind] = (n[e.kind] || 0) + 1; last[e.kind] = ms(e.at); });
+    return list.filter(function (e) { return !refl[e.id]; }).sort(function (a, b) {
+      var ha = isHard(a.kind), hb = isHard(b.kind);
+      if (ha !== hb) { return ha ? -1 : 1; }
+      if (a.kind !== b.kind) { return n[b.kind] - n[a.kind] || last[b.kind] - last[a.kind]; }
+      return ms(b.at) - ms(a.at);
+    });
+  }
+  function rvEntry() { var id = RV.id; return dayEntries(RV.day || reviewDay()).filter(function (e) { return e.id === id; })[0] || null; }
+  function pickParts(e, list, c, rev) {
+    var K = KINDS[e.kind], n = c[e.kind], left = list.filter(function (x) { return x.kind === e.kind; }).length;
+    var say = K.label + ' came up ' + times(n) + ' today.';
+    var sub = rev ? stop('Closed at ' + closedAt(rev)) + ' You can still sit with ' + (n === 1 ? 'it.' : 'one.') :
+      n === 1 ? 'Want to sit with it?' : left === n ? 'Want to sit with one of them?' : left === 1 ? 'Want to sit with the other one?' : 'Want to sit with another?';
+    return { say: say, sub: sub, card: '<span class="rv-kind"><i aria-hidden="true"></i>' + esc(K.label) + ', ' + esc(timeLabel(new Date(e.at))) + '</span><span class="tn-text">' + esc(e.text) + '</span>' };
+  }
   function renderReview() {
-    if (RV.step !== 'pick' && (!RV.day || dayKey(RV.day) !== dayKey(reviewDay()))) { RV.step = 'pick'; RV.picked = {}; RV.drafts = {}; }
+    if (RV.step !== 'pick' && (!RV.day || dayKey(RV.day) !== dayKey(reviewDay()))) { RV.step = 'pick'; RV.id = null; RV.drafts = {}; }
     if (RV.step === 'pick') { RV.day = reviewDay(); }
+    if (RV.step === 'step' && !rvEntry()) { RV.step = 'pick'; RV.id = null; }
     if (rvShownTab && rvShownTab !== RV.tab) { move($('rv-body'), [{ opacity: 0, transform: 'translateX(' + (RV.tab === 'log' ? 56 : -56) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 420 }); }
     rvShownTab = RV.tab;
     paintTabs();
-    $('rv-tabs').hidden = RV.step === 'step';
+    dropFold();
+    $('rv-tabs').hidden = RV.step === 'step' || RV.step === 'turned';
     $('rv-body').classList.toggle('log', RV.tab === 'log');
     if (RV.tab === 'log') { $('rv-spill').style.setProperty('--sp', '#F6D58A'); renderLog(); return; }
-    var day = RV.day, isToday = dayKey(day) === todayKey(), dayName = isToday ? 'Today' : WEEKDAYS[day.getDay()];
-    var body = $('rv-body'), rev = reviewFor(dayKey(day));
-    $('rv-spill').style.setProperty('--sp', RV.step === 'step' && RV.queue[RV.i] ? KINDS[RV.queue[RV.i].kind].color : '#F6D58A');
+    var day = RV.day, body = $('rv-body'), rev = reviewFor(dayKey(day)), c = dayCounts(day), e = rvEntry();
+    $('rv-spill').style.setProperty('--sp', RV.step === 'step' && e ? KINDS[e.kind].color : '#F6D58A');
     if (RV.step === 'pick') {
-      var list = dayEntries(day), refl = reflMap(), c = dayCounts(day);
-      Object.keys(RV.picked).forEach(function (id) { if (!list.some(function (e) { return e.id === id; })) { delete RV.picked[id]; } });
-      var html = moonBlock(c.future, c.past, rev ? stop(' Closed at ' + closedAt(rev)) : '');
-      if (!list.length) {
-        body.innerHTML = html + '<div class="empty rv-empty"><p>As you write through the day, it all gathers here for tonight.</p><button type="button" class="pill-btn" data-go="write">Write something</button></div>';
-        if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
-        return;
+      var list = tonightList(day), any = lightOf(c) + c.past, q = litOf(c);
+      if (!list.some(function (x) { return x.id === RV.id; })) { RV.id = list.length ? list[0].id : null; }
+      e = rvEntry();
+      var P = e && pickParts(e, list, c, rev), moon = '<div class="moonbal" data-q="' + q.toFixed(4) + '">' + moonHtml(q, 116) + '<span class="sr-only">' + esc(moonWords(c) + ' ' + balLine(c)) + '</span></div>';
+      if (!any) {
+        body.innerHTML = '<div class="tn"><div class="moonbal" data-q="0">' + moonHtml(0, 116) + '<p class="say">A new moon so far.</p><p class="say-sub">As you write through the day, it all gathers here for tonight.</p></div><div class="tn-acts"><button type="button" class="pill-btn" data-go="write">Write something</button></div></div>';
+      } else if (!e) {
+        body.innerHTML = '<div class="tn"><div class="moonbal" data-q="' + q.toFixed(4) + '">' + moonHtml(q, 116) + '<p class="say">' + moonWords(c) + '</p><p class="say-sub">' + esc(rev ? balLine(c) + ' ' + stop('Closed at ' + closedAt(rev)) : 'You’ve sat with everything from today.') + '</p></div>' +
+          '<div class="tn-acts">' + (rev ? '<button type="button" class="text-btn" id="rv-tolog">See the log</button>' : '<button type="button" class="pill-btn" id="rv-close">Close the day</button>') + '</div></div>';
+      } else {
+        body.innerHTML = '<div class="tn" style="--c:' + KINDS[e.kind].color + '">' + moon.replace('</div>', '') + '<p class="say">' + esc(P.say) + '</p><p class="say-sub">' + esc(P.sub) + '</p></div>' +
+          '<button type="button" class="tn-card" id="rv-card">' + P.card + '</button>' +
+          '<div class="tn-acts"><button type="button" class="pill-btn rv-next" id="rv-sit">Sit with this one</button>' +
+          (list.length > 1 ? '<button type="button" class="text-btn" id="rv-another">Show me another</button>' : '') +
+          (rev ? '' : '<button type="button" class="text-btn" id="rv-close">Just close the day</button>') + '</div></div>';
       }
-      html += '<p class="rv-lead">' + (isToday ? '' : esc(dayName) + '’s moments. ') + 'Tap the ones you want to sit with tonight.</p><div class="rv-list" role="group" aria-label="' + esc(dayName) + '’s moments">';
-      list.forEach(function (e) {
-        var K = KINDS[e.kind], on = !!RV.picked[e.id];
-        html += '<button type="button" class="rv-item" data-id="' + esc(e.id) + '" aria-pressed="' + on + '" style="--c:' + K.color + '"><span class="rv-tick" aria-hidden="true"><i class="rv-fill"></i><i class="rv-burst"></i></span><span class="rv-main"><span class="rv-meta"><b>' + esc(K.label) + '</b>, ' + esc(timeLabel(new Date(e.at))) + (refl[e.id] ? '<span class="rv-badge">, reflected</span>' : '') + '</span><span class="rv-text">' + esc(e.text) + '</span></span></button>';
-      });
-      html += '</div>';
-      var n = Object.keys(RV.picked).length;
-      html += '<div class="rv-foot"><button type="button" class="pill-btn" id="rv-start"' + (n ? '' : ' disabled') + '><span class="rv-bt">' + startLabel(n) + '</span></button></div>';
-      body.innerHTML = html;
       if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
       return;
     }
     if (RV.step === 'step') {
-      var e = RV.queue[RV.i], K2 = KINDS[e.kind], r = reflMap()[e.id];
-      var draft = RV.drafts[e.id] != null ? RV.drafts[e.id] : r ? r.text : '';
-      var dots = RV.queue.map(function (q, j) { return '<i class="' + (j < RV.i ? 'past' : j === RV.i ? 'now' : '') + '" style="--c:' + KINDS[q.kind].color + '"></i>'; }).join('');
+      var K2 = KINDS[e.kind], draft = RV.drafts[e.id] || '';
       body.innerHTML = '<div class="rv-step" style="--c:' + K2.color + '">' +
-        '<div class="rv-progress">' + (RV.i ? '<button type="button" class="icon-btn" id="rv-prev" aria-label="Previous moment"><span class="msr">' + iconSvg('arrow_back') + '</span></button>' : '<span class="rv-gap"></span>') + '<span class="rv-dots" role="img" aria-label="' + (RV.i + 1) + ' of ' + RV.queue.length + '">' + dots + '</span></div>' +
+        '<div class="rv-progress"><button type="button" class="icon-btn" id="rv-prev" aria-label="Back to tonight"><span class="msr">' + iconSvg('arrow_back') + '</span></button></div>' +
         '<div class="rv-entry"><span class="rv-kind"><i aria-hidden="true"></i>' + esc(K2.label) + '</span><p>' + esc(e.text) + '</p></div>' +
-        '<h2 class="rv-q" id="rv-q">' + esc(RQ[e.kind]) + '</h2>' +
+        '<h2 class="rv-q" id="rv-q">' + esc(rqFor(e)) + '</h2>' +
         '<label class="rv-field"><span class="sr-only">Your answer</span><textarea id="rv-text" rows="3" maxlength="4000" aria-labelledby="rv-q" placeholder="A sentence or two is plenty">' + esc(draft) + '</textarea></label>' +
-        '<div class="rv-actions"><button type="button" class="text-btn" id="rv-skip">Skip</button><button type="button" class="pill-btn rv-next" id="rv-next">' + (RV.i === RV.queue.length - 1 ? 'Finish' : 'Next') + '</button></div></div>';
+        '<div class="rv-actions"><button type="button" class="pill-btn rv-next" id="rv-next"' + (draft.trim() ? '' : ' disabled') + '>Next</button></div></div>';
       fitReviewText();
       return;
     }
-    // done: the night is closed
-    var saved = Object.keys(RV.saved).length, cc = dayCounts(day);
-    body.innerHTML = '<div class="rv-closed"><p class="say">Day closed.</p>' +
-      '<div class="cl-bal">' + moonHtml(share01(cc.future, cc.past), 108, 'cl-moon') + '<p><span><b class="f">' + cc.future + '</b>choosing the future</span><span><b class="p">' + cc.past + '</b>repeating the past</span></p></div>' +
-      '<p class="cl-note">' + (saved ? 'You sat with ' + (saved === 1 ? 'one moment' : words(saved) + ' moments') + '. Your answers and this balance are in your log.' : 'No answers this time, and that is fine. The balance is in your log.') + '</p><p class="rv-night">Sleep well.</p></div>' +
+    if (RV.step === 'turned') {
+      var hard = RV.last && isHard(RV.last.kind), more = tonightList(day).length;
+      var first = hard && Object.keys(allCounts()).length && practiceStats().turned === 1;
+      body.innerHTML = '<div class="rv-turned"><div class="tu-moon">' + moonHtml(litOf(c), 150) + '</div><p class="say">' + (hard ? capital(words(c.turned)) + (c.turned === 1 ? ' moment turned.' : ' moments turned.') : 'Kept in your log.') + '</p>' +
+        '<p class="say-sub">' + (first ? 'A hard moment you sit with counts as light. ' : '') + esc(balLine(c)) + '</p></div>' +
+        '<div class="rv-foot two">' + (rev ? '<button type="button" class="pill-btn" id="rv-finish">Done</button>' : '<button type="button" class="pill-btn" id="rv-close">Close the day</button>') + (more ? '<button type="button" class="text-btn" id="rv-more">Sit with another</button>' : '') + '</div>';
+      if (RV.spark) { var from = RV.spark; RV.spark = null; playTurn(from, RV.from, litOf(c)); }
+      return;
+    }
+    // done: the day is closed, and its moon sits in the week
+    var sat = dayEntries(day).filter(function (x) { return reflMap()[x.id]; }).length;
+    body.innerHTML = '<div class="rv-closed">' + closedRow() + '<p class="say">Day closed.</p><p class="say-sub">' + esc(balLine(c)) + '</p>' +
+      '<p class="cl-note">' + (sat ? 'You sat with ' + (sat === 1 ? 'one moment' : words(sat) + ' moments') + '. ' + (sat === 1 ? 'Your answer is' : 'Your answers are') + ' in the log.' : 'No answers tonight, and that’s fine.') + '</p><p class="rv-night">Sleep well.</p></div>' +
       '<div class="rv-foot two"><button type="button" class="pill-btn" id="rv-finish">Done</button><button type="button" class="text-btn" id="rv-tolog">See the log</button></div>';
-    if (RV.fold) { RV.fold = false; foldNight(); }
+    if (RV.fold) { RV.fold = false; foldDay(litOf(c)); }
   }
-  // Closing the day: the words rise, the moon comes up, and a point of light leaves it and rises into Log, where the night
-  // now lives (version 30; it used to fly into the week's line of stars)
-  function foldNight() {
-    var wrap = $('rv-body').querySelector('.rv-closed'), moon = wrap && wrap.querySelector('.cl-moon'), page = $('page-review'), log = $('rv-tabs').querySelector('[data-tab="log"]');
-    if (!moon || !canMove(moon)) { return; }
-    rise(wrap.querySelector('.say'), 80, 16);
-    move(moon, [{ opacity: 0, transform: 'translateY(26px) scale(.7)' }, { opacity: 1, transform: 'none' }], { duration: 760, delay: 220 });
-    Array.prototype.forEach.call(wrap.querySelectorAll('.cl-bal p span'), function (el, i) { rise(el, 480 + i * 110, 12); countUp(el.firstChild, parseInt(el.firstChild.textContent, 10), 480 + i * 110, 600); });
-    rise(wrap.querySelector('.cl-note'), 860, 10); rise(wrap.querySelector('.rv-night'), 1000, 10);
-    var pr = page.getBoundingClientRect(), b = moon.getBoundingClientRect(), t = log.getBoundingClientRect();
-    move(moon, [{ transform: 'scale(1)' }, { transform: 'scale(1.07)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 760, delay: 1180, fill: 'none' });
-    var dot = document.createElement('span');
-    dot.className = 'rv-spark';
-    page.appendChild(dot);
-    var x0 = b.left - pr.left + b.width / 2 - 5, y0 = b.top - pr.top + b.height / 2 - 5, x1 = t.left - pr.left + t.width / 2 - 5, y1 = t.top - pr.top + t.height / 2 - 5, at = function (x, y, k) { return 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px) scale(' + k + ')'; };
-    var fly = move(dot, [{ opacity: 0, transform: at(x0, y0, 0.6) }, { opacity: 1, transform: at(x0, y0, 1.3), offset: 0.16 }, { opacity: 1, transform: at(x0 + (x1 - x0) * 0.8, y0 + (y1 - y0) * 0.5, 1), offset: 0.6 }, { opacity: 0, transform: at(x1, y1, 0.5) }], { duration: 980, delay: 1380, easing: 'cubic-bezier(.45, 0, .25, 1)', fill: 'both' });
-    if (fly) { fly.onfinish = fly.oncancel = function () { dot.remove(); }; } else { dot.remove(); }
-    move(log, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.22)', opacity: 1, offset: 0.4 }, { transform: 'scale(1)', opacity: 1 }], { duration: 620, delay: 2220, fill: 'none' });
+  // the last seven days as moons, only the closed ones lit
+  function closedRow(all) {
+    var today = reviewDay(), W = [];
+    all = all || allCounts();
+    for (var i = 6; i >= 0; i--) { var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i); W.push({ date: d, key: dayKey(d), today: !i }); }
+    return weekRow(W, function (x) { var r = reviewFor(x.key); return r ? reviewSides(x.key, r, all) : null; }, 36, 'This week: ' + W.map(function (x) { var r = reviewFor(x.key), s = r && reviewSides(x.key, r, all); return WEEKDAYS[x.date.getDay()] + (s ? ' closed, ' + s[0] + ' to ' + s[1] : ' not closed'); }).join('; '));
+  }
+  // a closed day's light and shadow: counted from its moments when they are on this phone, else from what was saved with it
+  function reviewSides(key, r, all) { var c = all[key]; return c ? [lightOf(c), c.past] : [(r.future || 0) + ((r.counts || {}).turned || 0), r.past || 0]; }
+  // A hard moment turns to light (version 32): your answer lifts off the line as a spark, flies into the moon, and the shadow
+  // pulls back as far as that one moment is worth.
+  function playTurn(from, q0, q1) {
+    var body = $('rv-body'), page = $('page-review'), mx = body.querySelector('.tu-moon .moonx');
+    if (!mx || !canMove(mx)) { return; }
+    var pr = page.getBoundingClientRect(), r = mx.getBoundingClientRect(), x1 = r.left - pr.left + r.width / 2 - 6, y1 = r.top - pr.top + r.height / 2 - 6, x0 = from.x - pr.left - 6, y0 = from.y - pr.top - 6;
+    var at = function (x, y, k) { return 'translate(' + x.toFixed(0) + 'px,' + y.toFixed(0) + 'px) scale(' + k + ')'; };
+    var sp = document.createElement('span');
+    sp.className = 'rv-spark2';
+    sp.style.background = hexMix(from.c, '#FFFFFF', 0.7); sp.style.boxShadow = '0 0 14px 6px ' + rgba(from.c, 0.55);
+    page.appendChild(sp);
+    var fly = move(sp, [{ opacity: 0, transform: at(x0, y0, 0.4) }, { opacity: 1, transform: at(x0, y0 - 14, 1.4), offset: 0.2 }, { opacity: 1, transform: at((x0 + x1) / 2 + 46, (y0 + y1) / 2, 1), offset: 0.62 }, { opacity: 0, transform: at(x1, y1, 0.4) }], { duration: 900, easing: 'cubic-bezier(.4, 0, .3, 1)', fill: 'both' });
+    if (fly) { fly.onfinish = fly.oncancel = function () { sp.remove(); }; } else { sp.remove(); }
+    move(mx, [{ opacity: 0, transform: 'scale(.86)' }, { opacity: 1, transform: 'none' }], { duration: 460 });
+    turnMoon(mx, q0, q1, 1400, 820);
+    move(mx, [{ transform: 'scale(1)' }, { transform: 'scale(1.07)', offset: 0.3 }, { transform: 'scale(1)' }], { duration: 1200, delay: 780, fill: 'none' });
+    rise(body.querySelector('.say'), 1150, 14); rise(body.querySelector('.say-sub'), 1290, 8);
+    Array.prototype.forEach.call(body.querySelectorAll('.rv-foot > *'), function (el, i) { rise(el, 1450 + i * 90, 8); });
+    moonUntil = performance.now() + 2300;
+  }
+  // The day folds into the moon (version 32): the day's stars come out around a dark moon, glide into it one after another and
+  // light it to tonight's phase; then the moon shrinks into its place in the week. A tap skips to the end.
+  function dropFold() { var f = $('page-review').querySelector('.cl-fold'); if (f) { f.remove(); } }
+  function foldDay(q) {
+    var body = $('rv-body'), page = $('page-review'), wrap = body.querySelector('.rv-closed'), slot = wrap && wrap.querySelector('.lw-day.today .moonx');
+    if (!slot || !canMove(slot)) { return; }
+    var all = dayEntries(RV.day), list = all, MAX = 14;
+    if (all.length > MAX) { list = []; for (var j = 0; j < MAX; j++) { list.push(all[Math.floor(j * all.length / MAX)]); } }
+    var pr = page.getBoundingClientRect(), br = body.getBoundingClientRect(), sr = slot.getBoundingClientRect(), n = list.length, S = 108;
+    var cx = pr.width / 2, cy = br.top - pr.top + br.height * 0.38, RX = Math.min(150, pr.width / 2 - 26), RY = Math.min(118, br.height * 0.3), step = Math.min(150, 1300 / Math.max(1, n)), GO = 640, T = GO + n * step + 760;
+    var fold = document.createElement('div');
+    fold.className = 'cl-fold';
+    fold.innerHTML = '<span class="cl-big" style="left:' + (cx - S / 2) + 'px;top:' + (cy - S / 2) + 'px">' + moonHtml(0, S) + '</span>' + list.map(function (e, i) {
+      var ang = i * 2.39996 + 0.6, k = 0.8 + 0.2 * ((i * 7) % 5) / 4, x = cx + Math.cos(ang) * RX * k, y = cy + Math.sin(ang) * RY * k;
+      return '<i style="--c:' + KINDS[e.kind].color + ';left:' + (x - 13).toFixed(1) + 'px;top:' + (y - 13).toFixed(1) + 'px" data-x="' + (cx - x).toFixed(1) + '" data-y="' + (cy - y).toFixed(1) + '"></i>';
+    }).join('') + '<b style="left:' + (sr.left - pr.left + sr.width / 2 - 24) + 'px;top:' + (sr.top - pr.top + sr.height / 2 - 24) + 'px"></b>';
+    page.appendChild(fold);
+    var big = fold.firstChild, mx = big.firstChild;
+    move(mx, [{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], { duration: 520 });
+    Array.prototype.forEach.call(fold.querySelectorAll('i'), function (s, i) {
+      var dx = +s.getAttribute('data-x'), dy = +s.getAttribute('data-y'), at = GO + i * step;
+      move(s, [{ opacity: 0, transform: 'scale(0) rotate(-50deg)' }, { opacity: 1, transform: 'scale(1.35)', offset: 0.5 }, { opacity: 1, transform: 'none' }], { duration: 420, delay: 80 + i * 34 });
+      move(s, [{ opacity: 1, transform: 'none' }, { opacity: 1, transform: 'translate(' + (dx * 0.86).toFixed(0) + 'px,' + (dy * 0.86).toFixed(0) + 'px) scale(.6)', offset: 0.86 }, { opacity: 0, transform: 'translate(' + dx.toFixed(0) + 'px,' + dy.toFixed(0) + 'px) scale(.15)' }], { duration: 680, delay: at, easing: 'cubic-bezier(.5, 0, .6, 1)', fill: 'forwards' });
+    });
+    turnMoon(mx, 0, q, n * step + 420, GO + 420);
+    move(mx, [{ transform: 'scale(1)' }, { transform: 'scale(1.08)', offset: 0.5 }, { transform: 'scale(1)' }], { duration: 620, delay: T - 420, fill: 'none' });
+    var home = move(big, [{ transform: 'none' }, { transform: 'translate(' + (sr.left - pr.left + sr.width / 2 - cx).toFixed(1) + 'px,' + (sr.top - pr.top + sr.height / 2 - cy).toFixed(1) + 'px) scale(' + (sr.width / S).toFixed(3) + ')' }], { duration: 820, delay: T + 120, easing: 'cubic-bezier(.5, 0, .2, 1)', fill: 'forwards' });
+    var END = T + 940;
+    move(slot, [{ opacity: 0 }, { opacity: 0 }], { duration: END, fill: 'none' });
+    Array.prototype.forEach.call(wrap.querySelectorAll('.lw-day'), function (d, i) { move(d, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: T + i * 30 }); });
+    move(fold.querySelector('b'), [{ opacity: 0, transform: 'scale(.2) rotate(-45deg)' }, { opacity: 1, transform: 'scale(1.5) rotate(0deg)', offset: 0.4 }, { opacity: 0, transform: 'scale(.5) rotate(30deg)' }], { duration: 620, delay: END - 60, fill: 'both' });
+    Array.prototype.forEach.call(wrap.querySelectorAll('.say, .say-sub, .cl-note, .rv-night'), function (el, i) { rise(el, END + 60 + i * 120, i ? 10 : 16); });
+    Array.prototype.forEach.call(body.querySelectorAll('.rv-foot > *'), function (el, i) { rise(el, END + 480 + i * 80, 8); });
+    if (home) { home.onfinish = function () { big.style.visibility = 'hidden'; setTimeout(function () { fold.remove(); }, 640); }; }
+    moonUntil = performance.now() + END + 700;
+    fold.addEventListener('click', function () {
+      moonUntil = 0; fold.remove();
+      [wrap].concat(Array.prototype.slice.call(body.querySelectorAll('*'))).forEach(function (el) { if (el.getAnimations) { el.getAnimations().forEach(function (x) { try { x.finish(); } catch (err) {} }); } });
+    });
   }
   // The Log (version 25): a week of small moons on top, then one tidy row per night (its moon, the night, when it was
   // closed, how many answers and the two numbers). Tap a night to open its answers: each shows the moment in one quiet
@@ -3269,23 +3393,21 @@
     DB.reflections.forEach(function (r) { if (r.deleted_at) { return; } (nights[r.day] = nights[r.day] || { items: [] }).items.push(r); });
     keys = Object.keys(nights).sort().reverse();
     if (!keys.length) {
-      body.innerHTML = '<div class="log-top"><p class="say">No nights yet.</p><p class="say-sub">Each night you close is kept here, with its moon and what you wrote.</p></div>';
+      body.innerHTML = '<div class="log-top"><p class="say">No days closed yet.</p><p class="say-sub">Each day you close is kept here, with its moon and what you wrote.</p></div>';
       return;
     }
     if (!logOpen) { logOpen = {}; logOpen[keys[0]] = true; }
-    var today = reviewDay(), W = [], closed = keys.filter(function (k) { return nights[k].review; }), rev = reviewFor(dayKey(today));
-    for (var i = 6; i >= 0; i--) { var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i); W.push({ date: d, key: dayKey(d), today: !i }); }
-    var of = function (x) { return nights[x.key] && nights[x.key].review; };
-    var html = '<div class="log-top">' + weekRow(W, function (x) { var r = of(x); return r ? [r.future || 0, r.past || 0] : null; }, 36, 'This week: ' + W.map(function (x) { var r = of(x); return WEEKDAYS[x.date.getDay()] + (r ? ' closed, ' + (r.future || 0) + ' to ' + (r.past || 0) : ' not closed'); }).join('; ')) +
-      '<p class="say">' + capital(closed.length ? words(closed.length) : 'no') + (closed.length === 1 ? ' night closed.' : ' nights closed.') + '</p><p class="say-sub">' + (rev ? stop('Tonight’s was closed at ' + esc(closedAt(rev))) : 'Tonight’s is still open.') + '</p></div><div class="lg">';
+    var closed = keys.filter(function (k) { return nights[k].review; }), rev = reviewFor(dayKey(reviewDay())), all = allCounts();
+    var html = '<div class="log-top">' + closedRow(all) +
+      '<p class="say">' + capital(closed.length ? words(closed.length) : 'no') + (closed.length === 1 ? ' day closed.' : ' days closed.') + '</p><p class="say-sub">' + (rev ? stop('Today was closed at ' + esc(closedAt(rev))) : 'Today is still open.') + '</p></div><div class="lg">';
     keys.forEach(function (k) {
-      var n = nights[k], day = keyDate(k), r = n.review, count = n.items.length, open = count && logOpen[k];
+      var n = nights[k], day = keyDate(k), r = n.review, s = r && reviewSides(k, r, all), count = n.items.length, open = count && logOpen[k];
       n.items.sort(function (a, b) { return ms(a.at) - ms(b.at); });
       html += '<section class="lg-night' + (open ? ' open' : '') + '" aria-label="' + esc(nightName(day)) + '">' +
         '<button type="button" class="lg-head" data-night="' + k + '" aria-expanded="' + (open ? 'true' : 'false') + '"' + (count ? '' : ' disabled') + '>' +
-          (r ? moonHtml(share01(r.future || 0, r.past || 0), 38) : '<span class="lw-none"></span>') +
+          (r ? moonHtml(share01(s[0], s[1]), 38) : '<span class="lw-none"></span>') +
           '<span class="lg-t"><b>' + esc(nightShort(day)) + '</b><span>' + (r ? 'Closed at ' + esc(closedAt(r)) : 'Not closed') + (count ? ', ' + (count === 1 ? 'one answer' : words(count) + ' answers') : '') + '</span></span>' +
-          (r ? '<span class="lg-n" aria-label="' + (r.future || 0) + ' future, ' + (r.past || 0) + ' past">' + (r.future || 0) + ' to ' + (r.past || 0) + '</span>' : '') +
+          (r ? '<span class="lg-n" aria-label="' + s[0] + ' light, ' + s[1] + ' past">' + s[0] + ' to ' + s[1] + '</span>' : '') +
         '</button>';
       if (open) {
         html += '<div class="lg-body">' + n.items.map(function (x) {
@@ -3311,104 +3433,93 @@
     if (b) { Array.prototype.forEach.call(b.children, function (el, i) { rise(el, i * 60, 8); }); }
   });
   function fitReviewText() { var t = $('rv-text'); if (!t) { return; } t.style.height = 'auto'; t.style.height = Math.min(220, Math.max(44, t.scrollHeight)) + 'px'; }
-  // A review in progress is kept on the phone (version 31), so an answer survives the phone closing Still in the background
+  // A question in progress is kept on the phone (version 31), so an answer survives the phone closing Still in the background
   var RV_KEY = 'still2-rv';
   function saveRV() {
     try {
-      if (RV.step === 'done' || RV.step !== 'step' && !Object.keys(RV.picked).length) { localStorage.removeItem(RV_KEY); return; }
-      localStorage.setItem(RV_KEY, JSON.stringify({ day: dayKey(RV.day || reviewDay()), step: RV.step, i: RV.i, picked: Object.keys(RV.picked), drafts: RV.drafts, saved: Object.keys(RV.saved), owner: DB.owner || null, demo: DEMO }));
+      if (RV.step !== 'step') { localStorage.removeItem(RV_KEY); return; }
+      localStorage.setItem(RV_KEY, JSON.stringify({ day: dayKey(RV.day || reviewDay()), step: 'step', id: RV.id, drafts: RV.drafts, owner: DB.owner || null, demo: DEMO }));
     } catch (e) {}
   }
-  function clearRV() { RV.step = 'pick'; RV.picked = {}; RV.drafts = {}; RV.saved = {}; RV.queue = []; RV.i = 0; RV.review = null; try { localStorage.removeItem(RV_KEY); } catch (e) {} }
+  function clearRV() { RV.step = 'pick'; RV.id = null; RV.drafts = {}; RV.spark = null; RV.fold = false; try { localStorage.removeItem(RV_KEY); } catch (e) {} }
   function openRV() {
     var r = null;
     try { r = JSON.parse(localStorage.getItem(RV_KEY) || 'null'); } catch (e) {}
-    if (!r || r.day !== dayKey(reviewDay()) || !!r.demo !== DEMO || (r.owner || null) !== (DB.owner || null) || !Array.isArray(r.picked)) { return; }
-    RV.day = reviewDay(); RV.drafts = r.drafts || {};
-    r.picked.forEach(function (id) { RV.picked[id] = true; }); (r.saved || []).forEach(function (id) { RV.saved[id] = true; });
-    if (r.step !== 'step') { return; }
-    RV.queue = dayEntries(RV.day).filter(function (x) { return RV.picked[x.id]; });
-    if (RV.queue.length) { RV.i = Math.max(0, Math.min(RV.queue.length - 1, r.i | 0)); RV.step = 'step'; RV.review = reviewFor(r.day); }
+    if (!r || r.day !== dayKey(reviewDay()) || !!r.demo !== DEMO || (r.owner || null) !== (DB.owner || null)) { return; }
+    // a question left open by version 31 kept its place as a list of picks and a number
+    if (!r.id && Array.isArray(r.picked)) { r.id = dayEntries(reviewDay()).filter(function (x) { return r.picked.indexOf(x.id) >= 0; }).map(function (x) { return x.id; })[r.i | 0]; }
+    RV.day = reviewDay(); RV.drafts = r.drafts && typeof r.drafts === 'object' ? r.drafts : {}; RV.id = r.id || null;
+    if (r.step === 'step' && rvEntry()) { RV.step = 'step'; }
   }
-  function keepDraft() { var t = $('rv-text'), e = RV.queue[RV.i]; if (t && e && RV.step === 'step') { RV.drafts[e.id] = t.value; } saveRV(); }
-  // Back inside Reflections (version 25): every pick, step and tab change you tap adds its own back step, so back undoes
-  // them one at a time (the last pick first, then the one before; the previous question; Tonight from Log) and only then
-  // opens the eclipse. Steps are only ever added inside a tap (Chrome skips the others); finishing a night drops them.
+  function keepDraft() { var t = $('rv-text'); if (t && RV.step === 'step') { RV.drafts[RV.id] = t.value; } saveRV(); }
+  // Back inside Reflections (version 25): a question and a tab change each add their own back step, so back undoes them one at a
+  // time (the question first, then Tonight from Log) and only then opens the eclipse. Steps are only ever added inside a tap (Chrome skips the others); finishing a night drops them.
   function rvStep(undo, tab) {
     var f = function () { if (current === 'review') { undo(); } };
     f.rv = true; f.tab = tab || null;
     pushLayer(f);
   }
   function rvTrim() { var n = 0; for (var i = layers.length - 1; i >= 0 && layers[i].rv; i--) { n++; } popLayers(n); }
-  function reviewNext(save) {
-    if (RV.moving) { return; }
-    var e = RV.queue[RV.i], t = $('rv-text');
-    var text = t ? String(t.value || '').trim() : '';
-    if (save && text) { saveReflection(e, text); RV.saved[e.id] = true; }
+  function toTop() { $('rv-body').scrollTop = 0; }
+  // Sit with this one: the moment glides up to where its question will be, and the question rises in under it
+  function sit() {
+    var card = $('rv-card'), txt = card && card.querySelector('.tn-text'), y0 = txt ? txt.getBoundingClientRect().top : 0;
+    if (!rvEntry()) { renderReview(); return; }
+    moonUntil = 0;
+    RV.step = 'step'; saveRV();
+    rvStep(function () { RV.moving = false; keepDraft(); RV.step = 'pick'; saveRV(); renderReview(); risePick(0); toTop(); });
+    renderReview(); toTop();
+    var st = $('rv-body').querySelector('.rv-step'), en = st.querySelector('.rv-entry');
+    if (y0) { move(en, [{ transform: 'translateY(' + (y0 - en.querySelector('p').getBoundingClientRect().top).toFixed(0) + 'px)' }, { transform: 'none' }], { duration: 520 }); }
+    ['.rv-progress', '.rv-q', '.rv-field', '.rv-actions'].forEach(function (s, i) { rise(st.querySelector(s), 160 + i * 70, 12); });
+    var t = $('rv-text'); if (t) { setTimeout(function () { try { t.focus({ preventScroll: true }); } catch (err) {} }, reduceMotion ? 0 : 80); }
+  }
+  // Show me another: the next moment in line slides in, and the words above it follow
+  function another() {
+    var list = tonightList(RV.day), i = 0, box = $('rv-body').querySelector('.tn'), card = $('rv-card');
+    list.forEach(function (x, j) { if (x.id === RV.id) { i = j; } });
+    var e = list[(i + 1) % list.length], was = rvEntry();
+    if (!e || !card) { renderReview(); return; }
+    RV.id = e.id;
+    var P = pickParts(e, list, dayCounts(RV.day), reviewFor(dayKey(RV.day))), say = box.querySelector('.say'), sub = box.querySelector('.say-sub');
+    box.style.setProperty('--c', KINDS[e.kind].color);
+    if (say.textContent !== P.say) { say.textContent = P.say; rise(say, 60, 12); }
+    if (sub.textContent !== P.sub) { sub.textContent = P.sub; rise(sub, 120, 8); }
+    card.innerHTML = P.card;
+    move(card, [{ opacity: 0, transform: 'translateX(44px)' }, { opacity: 1, transform: 'none' }], { duration: 420 });
+    return was;
+  }
+  function answered() {
+    var e = rvEntry(), t = $('rv-text'), text = t ? String(t.value || '').trim() : '';
+    if (!e || !text) { return; }
+    var r = t.getBoundingClientRect(), q0 = litOf(dayCounts(RV.day));
+    if (!saveReflection(e, text)) { return; }
     delete RV.drafts[e.id];
-    var was = RV.i;
-    RV.i++;
-    var last = RV.i >= RV.queue.length;
-    if (last) {
-      RV.step = 'done'; RV.review = closeDay(RV.day); RV.fold = true; rvTrim();
-      var map = reflMap();
-      Object.keys(RV.saved).forEach(function (id) { var r = map[id]; if (r && r.review_id !== RV.review.id) { r.review_id = RV.review.id; touch(r); } });
-      try { localStorage.removeItem(RV_KEY); } catch (err) {}
-    }
-    else { rvStep(function () { RV.moving = false; keepDraft(); RV.step = 'step'; RV.i = was; renderReview(); $('rv-body').scrollTop = 0; }); }
-    var next = function (slide) {
-      RV.moving = false;
-      renderReview();
-      $('rv-body').scrollTop = 0;
-      if (slide) { slideStep(was, slide === 2); }
-      var nt = $('rv-text'); if (nt && !reduceMotion) { setTimeout(function () { try { nt.focus({ preventScroll: true }); } catch (err) {} }, 60); }
-    };
-    if (!last) { saveRV(); }
-    // Answer becomes a dot (version 27): the answer gathers into a spark that drops into its progress dot, then the next
-    // moment slides in from the right. The question you left steps out to the left.
-    var sent = !last && answerToDot(t, was, save && text, e);
-    if (sent) { RV.moving = true; setTimeout(function () { if (RV.moving && current === 'review' && RV.step === 'step') { next(sent); } }, 430); }
-    else { next(0); }
+    try { t.blur(); } catch (err) {}
+    RV.last = e; RV.from = q0; RV.spark = { x: r.left + r.width / 2, y: r.top + 16, c: KINDS[e.kind].color };
+    RV.step = 'turned'; saveRV();
+    renderReview(); toTop();
   }
-  // returns 2 when a spark flies (there was an answer), 1 for a plain slide, 0 when nothing moves
-  function answerToDot(t, i, answered, e) {
-    var body = $('rv-body'), page = $('page-review'), st = body.querySelector('.rv-step'), dot = st && st.querySelectorAll('.rv-dots i')[i];
-    if (!t || !st || !canMove(st)) { return 0; }
-    t.id = 'rv-text-old';
-    Array.prototype.forEach.call(st.children, function (el, j) { if (j) { move(el, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(-56px)' }], { duration: 340, delay: answered ? 160 + (j - 1) * 30 : (j - 1) * 30, fill: 'forwards' }); } });
-    if (!answered || !dot) { return 1; }
-    var c = (KINDS[e.kind] || KINDS.gratitude).color, pr = page.getBoundingClientRect(), tr = t.getBoundingClientRect(), dr = dot.getBoundingClientRect();
-    var x0 = tr.left - pr.left + Math.min(tr.width, 160) / 2 - 6, y0 = tr.top - pr.top + 16, x1 = dr.left - pr.left + dr.width / 2 - 6, y1 = dr.top - pr.top + dr.height / 2 - 6;
-    move(t, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.3)' }], { duration: 320, easing: 'cubic-bezier(.5, 0, .75, 0)', fill: 'forwards' });
-    var sp = document.createElement('span');
-    sp.className = 'rv-spark2';
-    sp.style.background = hexMix(c, '#FFFFFF', 0.7); sp.style.boxShadow = '0 0 14px 6px ' + rgba(c, 0.55);
-    page.appendChild(sp);
-    var a = move(sp, [{ opacity: 0, transform: 'translate(' + x0.toFixed(0) + 'px,' + y0.toFixed(0) + 'px) scale(.4)' }, { opacity: 1, transform: 'translate(' + x0.toFixed(0) + 'px,' + y0.toFixed(0) + 'px) scale(1.3)', offset: 0.2 }, { opacity: 1, transform: 'translate(' + ((x0 + x1) / 2 + 40).toFixed(0) + 'px,' + ((y0 + y1) / 2 - 20).toFixed(0) + 'px) scale(1)', offset: 0.65 }, { opacity: 0, transform: 'translate(' + x1.toFixed(0) + 'px,' + y1.toFixed(0) + 'px) scale(.5)' }], { duration: 640, delay: 80, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'both' });
-    if (a) { a.onfinish = a.oncancel = function () { sp.remove(); }; } else { sp.remove(); }
-    return 2;
+  function shutDay() {
+    closeDay(RV.day || reviewDay());
+    RV.step = 'done'; RV.fold = true; RV.spark = null; saveRV(); rvTrim();
+    var rev = reviewFor(dayKey(RV.day)), map = reflMap();
+    dayEntries(RV.day).forEach(function (x) { var r = map[x.id]; if (r && rev && r.review_id !== rev.id) { r.review_id = rev.id; touch(r); } });
+    renderReview(); toTop();
   }
-  function slideStep(i, landed) {
-    var st = $('rv-body').querySelector('.rv-step');
-    if (!st) { return; }
-    Array.prototype.forEach.call(st.children, function (el, j) { if (j) { move(el, [{ opacity: 0, transform: 'translateX(56px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: (j - 1) * 40 }); } });
-    var d = st.querySelectorAll('.rv-dots i');
-    if (landed && d[i]) { move(d[i], [{ transform: 'scale(.2)' }, { transform: 'scale(1.9)', offset: 0.5 }, { transform: 'none' }], { duration: 420, delay: 260, fill: 'none' }); }
-    if (d[i + 1]) { move(d[i + 1], [{ opacity: 0.3, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'none' }], { duration: 420 }); }
-  }
-  // Leaving the screen keeps a review in progress; a finished one starts fresh next time
+  // Leaving the screen keeps a question in progress; anything finished starts fresh next time
   function leaveReview() {
-    RV.moving = false;
-    keepDraft();
-    if (RV.step === 'done') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; }
+    RV.moving = false; moonUntil = 0;
+    keepDraft(); dropFold();
+    if (RV.step === 'done' || RV.step === 'turned') { RV.step = 'pick'; RV.id = null; }
   }
   $('rv-tabs').addEventListener('click', function (e) {
     var b = e.target.closest('[data-tab]');
     if (!b || RV.step === 'step') { return; }
     var to = b.getAttribute('data-tab'), from = RV.tab, top = layers[layers.length - 1];
     if (to === from) { return; }
-    if (RV.step === 'done') { RV.step = 'pick'; RV.picked = {}; RV.saved = {}; }
-    RV.tab = to;
+    if (RV.step === 'done') { RV.step = 'pick'; RV.id = null; }
+    RV.tab = to; moonUntil = 0;
     // going back to the tab you came from takes its step away; anything else adds one
     if (top && top.rv && top.tab === to) { popLayer(); } else { rvStep(function () { RV.tab = from; renderReview(); $('rv-body').scrollTop = 0; }, from); }
     if (RV.tab === 'tonight') { moonPlay = true; moonDelay = 60; }
@@ -3417,73 +3528,30 @@
     $('rv-body').scrollTop = 0;
   });
   $('rv-body').addEventListener('click', function (e) {
-    var it = e.target.closest('.rv-item');
-    if (it) {
-      var id = it.getAttribute('data-id');
-      if (RV.picked[id]) { delete RV.picked[id]; } else { RV.picked[id] = true; }
-      rvStep(function () { if (RV.step !== 'pick') { return; } if (RV.picked[id]) { delete RV.picked[id]; } else { RV.picked[id] = true; } renderReview(); });
-      it.setAttribute('aria-pressed', String(!!RV.picked[id]));
-      var n = Object.keys(RV.picked).length, b = $('rv-start'), was = b.disabled;
-      b.disabled = !n; b.innerHTML = '<span class="rv-bt">' + startLabel(n) + '</span>';
-      // Picking a moment (version 26): the circle fills with the moment's colour (CSS), a ring bursts from it, the
-      // row's tint sweeps across, and the button's words roll to the new count
-      if (RV.picked[id]) {
-        move(it.querySelector('.rv-burst'), [{ opacity: 0.9, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(2.6)' }], { duration: 600, delay: 90, easing: 'ease-out', fill: 'none' });
-        move(it, [{ transform: 'scale(1)' }, { transform: 'scale(.985)', offset: 0.4 }, { transform: 'scale(1)' }], { duration: 300, fill: 'none' });
-      }
-      move(b.firstChild, [{ opacity: 0, transform: 'translateY(' + (RV.picked[id] ? 9 : -9) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 300 });
-      if (was && n) { move(b, [{ transform: 'scale(.97)' }, { transform: 'scale(1.03)', offset: 0.55 }, { transform: 'none' }], { duration: 380, fill: 'none' }); }
-      return;
-    }
-    var id2 = e.target.closest('button') && e.target.closest('button').id;
-    if (id2 === 'rv-start') {
-      if (RV.gathering) { return; }
-      RV.queue = dayEntries(RV.day).filter(function (x) { return RV.picked[x.id]; });
-      if (!RV.queue.length) { return; }
-      RV.i = 0; RV.step = 'step'; RV.saved = {};
-      RV.review = reviewFor(dayKey(RV.day)); saveRV(); // the night closes when you finish, not when you start (version 31)
-      rvStep(function () { keepDraft(); RV.step = 'pick'; renderReview(); $('rv-body').scrollTop = 0; });
-      var begin = function () {
-        RV.gathering = false;
-        if (current !== 'review' || RV.step !== 'step') { return; }
-        renderReview();
-        $('rv-body').scrollTop = 0;
-        var st = $('rv-body').querySelector('.rv-step');
-        if (st) { Array.prototype.forEach.call(st.children, function (el, i) { if (i > 1) { rise(el, 40 + (i - 2) * 60, 12); } }); }
-        var t = $('rv-text'); if (t) { setTimeout(function () { try { t.focus({ preventScroll: true }); } catch (err) {} }, 80); }
-      };
-      if (gather()) { RV.gathering = true; setTimeout(begin, 520); } else { begin(); }
-    } else if (id2 === 'rv-next') { reviewNext(true); }
-    else if (id2 === 'rv-skip') { reviewNext(false); }
-    else if (id2 === 'rv-prev') {
+    var b = e.target.closest('button'), id = b && b.id;
+    if (id === 'rv-sit' || id === 'rv-card') { sit(); }
+    else if (id === 'rv-another') { another(); }
+    else if (id === 'rv-next') { answered(); }
+    else if (id === 'rv-close') { shutDay(); }
+    else if (id === 'rv-prev') {
       // the arrow does what back does
       var tp = layers[layers.length - 1];
-      if (tp && tp.rv) { try { history.back(); } catch (err) {} } else { keepDraft(); RV.i = Math.max(0, RV.i - 1); renderReview(); }
+      if (tp && tp.rv) { try { history.back(); } catch (err) {} } else { keepDraft(); RV.step = 'pick'; saveRV(); renderReview(); toTop(); }
     }
-    else if (id2 === 'rv-finish' || id2 === 'rv-tolog') {
-      RV.step = 'pick'; RV.picked = {}; RV.saved = {}; RV.drafts = {};
-      RV.tab = id2 === 'rv-tolog' ? 'log' : 'tonight';
-      if (RV.tab === 'log') { rvStep(function () { RV.tab = 'tonight'; renderReview(); $('rv-body').scrollTop = 0; }, 'tonight'); }
-      renderReview(); $('rv-body').scrollTop = 0;
+    else if (id === 'rv-more') {
+      RV.step = 'pick'; RV.id = null; moonUntil = 0;
+      var top = layers[layers.length - 1]; if (top && top.rv) { popLayer(); }
+      renderReview(); risePick(0); toTop();
+    }
+    else if (id === 'rv-finish' || id === 'rv-tolog') {
+      var up = layers[layers.length - 1]; if (id === 'rv-finish' && up && up.rv) { popLayer(); }
+      RV.step = 'pick'; RV.id = null; RV.drafts = {}; moonUntil = 0;
+      RV.tab = id === 'rv-tolog' ? 'log' : 'tonight';
+      if (RV.tab === 'log') { rvStep(function () { RV.tab = 'tonight'; renderReview(); toTop(); }, 'tonight'); }
+      renderReview(); toTop();
     }
   });
-  // "Reflect on 2": the moments you picked slide up and stack where the first question's moment will sit; the rest fade
-  function gather() {
-    var body = $('rv-body');
-    if (!canMove(body)) { return false; }
-    var br = body.getBoundingClientRect(), target = br.top + 68, picked = [], others = [];
-    Array.prototype.forEach.call(body.querySelectorAll('.rv-item'), function (el) { (el.getAttribute('aria-pressed') === 'true' ? picked : others).push(el); });
-    if (!picked.length) { return false; }
-    body.querySelectorAll('.moonbal, .rv-lead, .rv-foot').forEach(function (el) { others.push(el); });
-    others.forEach(function (el) { move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards', easing: 'ease' }); });
-    picked.forEach(function (el, j) {
-      var dy = target - el.getBoundingClientRect().top + j * 7;
-      el.style.position = 'relative'; el.style.zIndex = String(10 - Math.min(j, 9));
-      move(el, [{ transform: 'none' }, { transform: 'translateY(' + dy.toFixed(0) + 'px) scale(' + (1 - Math.min(j, 4) * 0.03).toFixed(2) + ')', opacity: j ? 0.55 : 1 }], { duration: 480, delay: 120, fill: 'forwards' });
-    });
-    return true;
-  }
-  $('rv-body').addEventListener('input', function (e) { if (e.target.id === 'rv-text') { fitReviewText(); keepDraft(); } });
+  $('rv-body').addEventListener('input', function (e) { if (e.target.id === 'rv-text') { fitReviewText(); $('rv-next').disabled = !e.target.value.trim(); keepDraft(); } });
 
   /* ---------- Streak, on the open eclipse ---------- */
   // Days in a row with at least one gratitude. One rest day in any seven keeps it alive (it doesn't add to the count);
@@ -3505,28 +3573,21 @@
   }
   function restUsedOf(s) { var r = -1; for (var i = 1; i < 7; i++) { if (s.restDays[i]) { r = i; } } return r; }
   function restNote(s) { var r = restUsedOf(s); return r > 0 ? 'Rest day used on ' + WEEKDAYS[new Date(s.today.getFullYear(), s.today.getMonth(), s.today.getDate() - r).getDay()] : ''; }
-  // The streak's corner on the open eclipse (version 30, in place of the seven stars), in three looks to choose from
-  // (Settings, Try other looks): "ring", the number inside a ring that fills towards the next milestone; "moons", the week
-  // as small moons; "words", just the words. Tapping it opens Patterns.
-  function streakLook() { var v = document.documentElement.getAttribute('data-streak'); return v === 'moons' || v === 'words' ? v : 'ring'; }
+  // The streak's corner on the open eclipse (version 30): the number inside a ring that fills towards the next milestone.
+  // Tapping it opens Patterns.
   function nextStop(n) { for (var i = 0; i < STREAK_MS.length; i++) { if (STREAK_MS[i] > n) { return STREAK_MS[i]; } } return (Math.floor(n / 365) + 1) * 365; }
   function paintStreak() {
-    var s = streakInfo(), el = $('nav-streak'), look = streakLook(), n = s.count, to = nextStop(n), unit = n === 1 ? 'day in a row' : 'days in a row';
-    var note = !s.todayLit ? (n ? 'Write one today to keep it' : 'One gratitude lights it') : restNote(s) && look !== 'ring' ? restNote(s) : (to - n) + ' more to reach ' + to;
+    var s = streakInfo(), el = $('nav-streak'), n = s.count, to = nextStop(n), unit = n === 1 ? 'day in a row' : 'days in a row';
+    var note = !s.todayLit ? (n ? 'Write one today to keep it' : 'One gratitude lights it') : (to - n) + ' more to reach ' + to;
     var text = '<span class="st-label">' + (n ? unit : 'Start a streak') + '</span>';
-    el.classList.toggle('big', look !== 'ring');
-    if (look === 'ring') {
-      var k = Math.min(1, n / to);
-      el.innerHTML = '<span class="st-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#6F688A" stroke-width="1.2" opacity=".5"/>' +
-        (n ? '<circle class="st-arc" cx="32" cy="32" r="29" pathLength="100" stroke-dasharray="' + (k * 100).toFixed(2) + ' 200" data-k="' + (k * 100).toFixed(2) + '"/>' : '') +
-        '<g class="st-head" style="transform:rotate(' + (k * 360).toFixed(1) + 'deg)" data-a="' + (k * 360).toFixed(1) + '">' + (s.todayLit ? starGroup(32, 3, 11, '#F6D58A', '#FFF8E6') : '<circle class="st-todo" cx="32" cy="3" r="4" fill="#120F22" stroke="#F6D58A" stroke-width="1.3"/>') + '</g></svg><span class="st-num">' + n + '</span></span><span class="st-words">' + text + '<span class="st-note">' + note + '</span></span>';
-    } else {
-      el.innerHTML = '<span class="st-top">' + (n ? '<span class="st-num">' + n + '</span>' : '') + text + '</span>' + (look === 'moons' ? '<span class="st-moons">' + weekDays().map(function (d) { return d.c.future + d.c.past ? moonHtml(share01(d.c.future, d.c.past), 18) : '<span class="lw-none"></span>'; }).join('') + '</span>' : '') + '<span class="st-note">' + note + '</span>';
-    }
+    var k = Math.min(1, n / to);
+    el.innerHTML = '<span class="st-ring"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" fill="none" stroke="#6F688A" stroke-width="1.2" opacity=".5"/>' +
+      (n ? '<circle class="st-arc" cx="32" cy="32" r="29" pathLength="100" stroke-dasharray="' + (k * 100).toFixed(2) + ' 200" data-k="' + (k * 100).toFixed(2) + '"/>' : '') +
+      '<g class="st-head" style="transform:rotate(' + (k * 360).toFixed(1) + 'deg)" data-a="' + (k * 360).toFixed(1) + '">' + (s.todayLit ? starGroup(32, 3, 11, '#FFF8E6') : '<circle class="st-todo" cx="32" cy="3" r="4" fill="#120F22" stroke="#F6D58A" stroke-width="1.3"/>') + '</g></svg><span class="st-num">' + n + '</span></span><span class="st-words">' + text + '<span class="st-note">' + note + '</span></span>';
     el.setAttribute('aria-label', (n ? n + ' ' + unit : 'No streak yet') + '. ' + note + '. ' + (restNote(s) || '1 rest day in hand') + '. Open Patterns.');
     // In the evening, a nudge to close the day (once there is something to reflect on)
     var rd = reviewDay();
-    $('nav-close').innerHTML = moonHtml(share01(dayCounts(rd).future, dayCounts(rd).past), 20) + '<span>Close today</span>';
+    $('nav-close').innerHTML = moonHtml(litOf(dayCounts(rd)), 20) + '<span>Close the day</span>';
     $('nav-close').hidden = !(closeWindow() && !reviewFor(dayKey(rd)) && dayEntries(rd).length);
     $('nav-close-glow').hidden = $('nav-close').hidden;
   }
@@ -3550,7 +3611,7 @@
     if (!/^\d\d:\d\d$/.test(v)) { paintCloseAt(); return; }
     try { localStorage.setItem(CLOSE_KEY, v); } catch (e) {}
     paintCloseAt();
-    toast(stop('Close today shows from ' + remTimeLabel(v)));
+    toast(stop('Close the day shows from ' + remTimeLabel(v)));
   });
   $('nav-streak').addEventListener('click', function () { if (navOpen) { leaveNavTo('patterns', $('nav-streak')); } });
   $('nav-close').addEventListener('click', function () {
@@ -3558,34 +3619,6 @@
     if (RV.step !== 'step') { RV.tab = 'tonight'; }
     leaveNavTo('review', $('nav-close'));
   });
-
-  /* ---------- Try other looks (version 30) ---------- */
-  // Three choices Andrew is still weighing up, to try on the phone: the night sky, the button colour and the streak's corner.
-  // Kept on this phone as `still2-look`; index.html sets them on <html> before anything paints, app.css does the rest.
-  var LOOK_KEY = 'still2-look', LOOKS = {
-    sky: ['Night sky', [['', 'Indigo', '#A99BE8'], ['midnight', 'Midnight', '#8A84A6'], ['blue', 'Blue', '#8FB1F2'], ['plum', 'Plum', '#D49AD8']]],
-    btn: ['Buttons', [['', 'Dusk', '#A99BE8'], ['ember', 'Ember', '#D9A85E'], ['gold', 'Gold', '#F6D58A']]],
-    streak: ['The streak, on the open eclipse', [['', 'Ring', '#F6D58A'], ['moons', 'Moons', '#F6D58A'], ['words', 'Words', '#F6D58A']]]
-  };
-  function lookOf(k) { return document.documentElement.getAttribute('data-' + k) || ''; }
-  function paintLooks() {
-    $('look-groups').innerHTML = Object.keys(LOOKS).map(function (k) {
-      return '<p class="field-label" id="look-' + k + '">' + LOOKS[k][0] + '</p><div class="chips wrap" role="radiogroup" aria-labelledby="look-' + k + '">' + LOOKS[k][1].map(function (o) {
-        return '<button type="button" class="chip" role="radio" data-look="' + k + '" data-v="' + o[0] + '" aria-checked="' + (lookOf(k) === o[0]) + '" style="--c:' + o[2] + '"><i></i>' + o[1] + '</button>';
-      }).join('') + '</div>';
-    }).join('');
-  }
-  $('look-groups').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-look]');
-    if (!b) { return; }
-    var k = b.getAttribute('data-look'), v = b.getAttribute('data-v'), all = {};
-    if (v) { document.documentElement.setAttribute('data-' + k, v); } else { document.documentElement.removeAttribute('data-' + k); }
-    Object.keys(LOOKS).forEach(function (x) { if (lookOf(x)) { all[x] = lookOf(x); } });
-    try { localStorage.setItem(LOOK_KEY, JSON.stringify(all)); } catch (err) {}
-    Array.prototype.forEach.call(b.parentNode.children, function (x) { x.setAttribute('aria-checked', String(x === b)); });
-    if (k === 'btn') { lapOnce(document.querySelector('.look-sample .pill-btn')); }
-  });
-  $('s-look').addEventListener('click', function () { paintLooks(); openSheet('sheet-looks'); });
 
   /* ---------- Affirmations (version 30) ---------- */
   // Short lines in your own voice. A recording is made with MediaRecorder and kept in IndexedDB on this phone only
@@ -3820,7 +3853,7 @@
     openSheet('sheet-confirm');
   }
   $('c-ok').addEventListener('click', function () { var run = confirmRun; confirmRun = null; closeSheet('sheet-confirm'); if (run) { run(); } });
-  function allRows() { return DB.moments.concat(DB.mind, DB.reflections, DB.reviews); }
+  function allRows() { return DB.moments.concat(DB.mind, DB.reflections, DB.reviews, DB.sits); }
   // Everything here counts as not backed up, and the next sync starts from the beginning.
   function resendAll() {
     allRows().forEach(function (m) { m.synced = false; delete m.stuck; });
@@ -3848,7 +3881,7 @@
     var userId = SYNC.user.id, chain = Promise.resolve();
     $('s-wipe').disabled = true;
     toast('Deleting your journal from the cloud…');
-    ['reflections', 'reviews', 'mind_entries', 'moments'].forEach(function (t) {
+    ['sits', 'reflections', 'reviews', 'mind_entries', 'moments'].forEach(function (t) {
       chain = chain.then(function () { return sb.from(t).delete().eq('user_id', userId).then(function (res) { if (res.error) { throw res.error; } }); });
     });
     chain.then(function () {
@@ -3862,16 +3895,16 @@
     if (!SYNC.user) { return; }
     confirmSheet({
       title: 'Delete your journal from the cloud?',
-      text: 'Every moment, Master your Mind entry and reflection backed up to ' + (SYNC.user.email || 'your account') + ' is erased from Still’s server, including moments the first Still app saved there. The copy on this phone stays exactly as it is. This can’t be undone, so save a copy first if you want one.',
+      text: 'Every moment, reflection and sit backed up to ' + (SYNC.user.email || 'your account') + ' is erased from Still’s server, including moments the first Still app saved there. The copy on this phone stays exactly as it is. This can’t be undone, so save a copy first if you want one.',
       ok: 'Delete from the cloud',
       run: wipeCloud
     });
   });
   function cleanList(l) { return l.map(function (m) { var o = {}; Object.keys(m).forEach(function (k) { if (k !== 'synced') { o[k] = m[k]; } }); return o; }); }
   $('s-export').addEventListener('click', function () {
-    if (DEMO) { toast('Turn off demo mode first, so the copy has your own entries.'); return; }
+    if (DEMO) { toast('Turn off demo mode first, so the copy has your own moments.'); return; }
     var name = 'still-journal-' + dayKey(new Date()) + '.json';
-    var data = { app: 'Still', format: 1, exported_at: new Date().toISOString(), moments: cleanList(DB.moments), mind: cleanList(DB.mind), reviews: cleanList(DB.reviews), reflections: cleanList(DB.reflections) };
+    var data = { app: 'Still', format: 1, exported_at: new Date().toISOString(), moments: cleanList(DB.moments), mind: cleanList(DB.mind), reviews: cleanList(DB.reviews), reflections: cleanList(DB.reflections), sits: cleanList(DB.sits) };
     try {
       var blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }), url = URL.createObjectURL(blob), a = document.createElement('a');
       a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
@@ -3915,19 +3948,213 @@
       var okDay = function (v) { return /^\d{4}-\d\d-\d\d$/.test(String(v || '')); }, okN = function (v) { return Math.max(0, Math.min(100000, parseInt(v, 10) || 0)); };
       mergeIn(DB.reviews, d.reviews, function (m) {
         if (!okDay(m.day)) { return null; }
-        var c = {}; COUNT_KINDS.forEach(function (k) { c[k] = okN(m.counts && m.counts[k]); });
+        var c = {}; COUNT_KINDS.concat(['turned']).forEach(function (k) { c[k] = okN(m.counts && m.counts[k]); });
         return { day: m.day, future: okN(m.future), past: okN(m.past), counts: c };
       });
       n += mergeIn(DB.reflections, d.reflections, function (m) {
         return okText(m.text) && okText(m.entry_text) && UUIDISH.test(String(m.entry_id || '')) && KINDS[m.entry_kind] && typeof m.question === 'string' && m.question && okDay(m.day)
           ? { review_id: UUIDISH.test(String(m.review_id || '')) ? m.review_id : null, entry_id: m.entry_id, entry_kind: m.entry_kind, entry_text: m.entry_text, day: m.day, question: m.question.slice(0, 300), text: m.text } : null;
       });
+      mergeIn(DB.sits, d.sits, function (m) { var n1 = okN(m.minutes); return n1 ? { minutes: n1, sits: okN(m.sits) || 1 } : null; });
       DB.moments.sort(function (a, b) { return ms(b.at) - ms(a.at); });
       DB.mind.sort(function (a, b) { return ms(b.at) - ms(a.at); });
       persist(); dirtyAll(); renderCurrent(); syncSoon(400);
-      toast(n ? 'Brought back ' + entryCount(n).replace('entry', 'item').replace('entries', 'items') + '.' : 'Everything in that file is already here.');
+      toast(n ? 'Brought back ' + plural(n, 'moment') + '.' : 'Everything in that file is already here.');
     }).catch(function () { toast('That file is not a Still copy.'); });
   });
+  /* ---------- Search (version 32) ---------- */
+  // Everything you have written, and your answers in Reflections, by any words in them, the kind, or the day ("fear", "coffee
+  // november"). Every word has to match. Tapping a result opens that moment on its own line. Opened from Gratitude and Master your Mind.
+  var SE = { rows: null, shown: 40 }, SE_STEP = 40;
+  // lower case, without accents or curly quotes, and always the same length, so a match can be marked in the original words
+  function foldText(s) {
+    return String(s).toLowerCase().replace(/[^\x00-\x7f]/g, function (ch) {
+      if (ch === '’' || ch === '‘') { return "'"; }
+      if (ch === '“' || ch === '”') { return '"'; }
+      var b = ch.normalize ? ch.normalize('NFD').charAt(0) : ch;
+      return b || ch;
+    });
+  }
+  function seBuild() {
+    var refl = reflMap(), out = [];
+    var add = function (m, table, kind) {
+      var d = new Date(m.at), day = dayOf(d), K = KINDS[kind] || KINDS.others, r = refl[m.id];
+      var when = MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
+      out.push({ id: m.id, table: table, at: ms(m.at), text: m.text, ans: r ? r.text : '', color: K.color, label: K.label, when: when + ', ' + timeLabel(d), ft: foldText(m.text), fa: r ? foldText(r.text) : '', fx: foldText(K.label + ' ' + K.short + ' ' + when + ' ' + day.getFullYear() + ' ' + WEEKDAYS[day.getDay()]) });
+    };
+    live(DB.moments).forEach(function (m) { add(m, 'moments', 'gratitude'); });
+    live(DB.mind).forEach(function (m) { add(m, 'mind_entries', m.kind); });
+    return out.sort(function (a, b) { return b.at - a.at; });
+  }
+  // the words with every match marked; a long text starts a little before its first match
+  function seMark(text, folded, words) {
+    var hit = [], i, first = -1;
+    words.forEach(function (w) { for (var p = folded.indexOf(w); p >= 0; p = folded.indexOf(w, p + w.length)) { hit.push([p, p + w.length]); if (first < 0 || p < first) { first = p; } } });
+    hit.sort(function (a, b) { return a[0] - b[0]; });
+    var from = first > 110 ? text.lastIndexOf(' ', first - 50) + 1 : 0, html = from ? '… ' : '', at = from;
+    for (i = 0; i < hit.length; i++) { if (hit[i][1] <= at || hit[i][0] < from) { continue; } var s = Math.max(at, hit[i][0]); html += esc(text.slice(at, s)) + '<mark>' + esc(text.slice(s, hit[i][1])) + '</mark>'; at = hit[i][1]; }
+    return html + esc(text.slice(at));
+  }
+  function paintSearch() {
+    var words = foldText($('se-q').value).split(/\s+/).filter(Boolean), list = $('se-list');
+    if (!SE.rows) { SE.rows = seBuild(); }
+    $('se-x').hidden = !$('se-q').value;
+    if (!words.length) {
+      $('se-n').textContent = SE.rows.length ? 'Look through ' + (SE.rows.length === 1 ? 'one moment' : 'all ' + SE.rows.length.toLocaleString() + ' moments') + ' and your answers.' : 'Nothing written yet.';
+      list.innerHTML = ''; return;
+    }
+    var found = SE.rows.filter(function (r) { return words.every(function (w) { return r.ft.indexOf(w) >= 0 || r.fa.indexOf(w) >= 0 || r.fx.indexOf(w) >= 0; }); });
+    $('se-n').textContent = !found.length ? 'Nothing with that in it.' : found.length === 1 ? 'One moment.' : found.length.toLocaleString() + ' moments.';
+    list.innerHTML = found.slice(0, SE.shown).map(function (r) {
+      var ans = r.ans && words.some(function (w) { return r.fa.indexOf(w) >= 0; });
+      return '<button type="button" class="se-row" data-t="' + r.table + '" data-id="' + esc(r.id) + '" style="--c:' + r.color + '"><i aria-hidden="true"></i><span><span class="tl-meta"><b>' + esc(r.label) + '</b>, ' + esc(r.when) + '</span><span class="se-text">' + seMark(r.text, r.ft, words) + '</span>' + (ans ? '<span class="se-ans">' + seMark(r.ans, r.fa, words) + '</span>' : '') + '</span></button>';
+    }).join('') + (found.length > SE.shown ? '<button type="button" class="text-btn" id="se-more">Show more</button>' : '');
+  }
+  function openSearch() { SE.rows = null; SE.shown = SE_STEP; $('se-q').value = ''; paintSearch(); $('se-list').scrollTop = 0; openSheet('sheet-search', 'se-q'); }
+  $('g-search').addEventListener('click', openSearch); $('m-search').addEventListener('click', openSearch);
+  $('se-q').addEventListener('input', function () { SE.shown = SE_STEP; paintSearch(); $('se-list').scrollTop = 0; });
+  $('se-q').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); $('se-q').blur(); } });
+  $('se-x').addEventListener('click', function () { $('se-q').value = ''; paintSearch(); $('se-q').focus({ preventScroll: true }); });
+  $('se-list').addEventListener('click', function (e) {
+    if (e.target.closest('#se-more')) { SE.shown += SE_STEP; paintSearch(); return; }
+    var b = e.target.closest('.se-row');
+    if (b) { openMoment(b.getAttribute('data-t'), b.getAttribute('data-id')); }
+  });
+  // Go to one moment on its own line: its day is opened, it comes to the middle and its star flashes
+  function openMoment(table, id) {
+    var m = findEntry(table, id), page = table === 'moments' ? 'gratitude' : 'mind';
+    closeSheet('sheet-search');
+    if (!m || m.deleted_at) { return; }
+    if (page === 'mind') { mFilter = 'all'; mOpen[keyOf(m.at)] = true; } else { gOpen[keyOf(m.at)] = true; }
+    if (current !== page) { show(page); settle(page); }
+    reachDay(m.at); dirty[page] = 0; RENDER[page]();
+    var tl = page === 'mind' ? mTL : gTL, el = tlItem(tl, id);
+    if (!el) { return; }
+    document.getAnimations && tl.tl.getAnimations && tl.tl.getAnimations({ subtree: true }).forEach(function (x) { try { x.finish(); } catch (err) {} });
+    var sr = tl.scroll.getBoundingClientRect(), r = el.getBoundingClientRect();
+    tl.scroll.scrollTop += r.top - sr.top - sr.height * 0.36;
+    tl.update();
+    var dot = el.querySelector('.tl-dot');
+    move(el, [{ transform: 'translateX(14px)', opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: 520, delay: 160 });
+    move(dot, [{ transform: 'scale(1)' }, { transform: 'scale(2.6)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 760, delay: 460, fill: 'none' });
+    move(dot, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.7)', offset: 0.35 }, { opacity: 0, transform: 'scale(2.6)' }], { duration: 860, delay: 460, pseudoElement: '::after', fill: 'none' });
+  }
+
+  /* ---------- Lock (version 32) ---------- */
+  // Still opens with your fingerprint (or face, or the phone's screen lock) when this is on: WebAuthn, checked by the phone itself.
+  // Nothing about your fingerprint ever reaches Still. The lock is this phone's own (`still2-lock`: the key's id and the account's
+  // email). It locks when Still opens and after a minute away, and covers the screen whenever Still is in the background.
+  // Being signed in is needed to turn it on, so there is always a way back in: after two failed tries, a code by email.
+  var LOCK_KEY = 'still2-lock', LOCK_AFTER = 60000, LK = { key: null, shut: false, cover: false, at: 0, tries: 0, busy: false, mail: false, can: false, ctl: null };
+  try { var lk0 = JSON.parse(localStorage.getItem(LOCK_KEY) || 'null'); if (lk0 && lk0.id) { LK.key = lk0; } } catch (e) {}
+  function rnd(n) { return crypto.getRandomValues(new Uint8Array(n)); }
+  function toB64(buf) { return btoa(String.fromCharCode.apply(null, new Uint8Array(buf))); }
+  function fromB64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  $('lk-ecl').innerHTML = ECL_SVG('', '100%');
+  function paintLock() {
+    var row = $('s-lock');
+    row.hidden = !LK.can && !LK.key;
+    row.setAttribute('aria-checked', LK.key ? 'true' : 'false');
+  }
+  if (window.PublicKeyCredential && PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable && navigator.credentials) {
+    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function (ok) { LK.can = !!ok; paintLock(); }, function () {});
+  }
+  function lockSay(sub) { $('lk-sub').textContent = sub || ''; }
+  function shutLock(ask) {
+    LK.shut = true; LK.cover = false; LK.tries = 0; LK.mail = false;
+    try { if (document.activeElement && document.activeElement.blur) { document.activeElement.blur(); } } catch (e) {}
+    $('lock').hidden = false; $('lock').classList.remove('cover'); app.inert = true;
+    $('lk-alt').hidden = true; $('lk-mail').hidden = true; $('lk-go').hidden = false; $('lk-code').value = '';
+    lockSay('');
+    if (ask) { setTimeout(function () { unlock(true); }, 260); }
+  }
+  function openLock() {
+    var el = $('lock'), done = function () { el.hidden = true; };
+    LK.shut = false; LK.cover = false; LK.mail = false; app.inert = false;
+    var fade = el.classList.contains('cover') ? null : move(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 320, fill: 'none', easing: 'ease' });
+    if (fade) { fade.onfinish = fade.oncancel = done; } else { done(); }
+  }
+  // auto: Still asked by itself, so a prompt that never showed isn't counted as a failed try
+  function unlock(auto) {
+    if (!LK.shut || LK.mail || !LK.key || LK.busy && auto) { return; }
+    // tapping Unlock always asks afresh, even if the phone's own prompt got lost on the way
+    if (LK.ctl) { try { LK.ctl.abort(); } catch (e) {} LK.ctl = null; }
+    if (!navigator.credentials || !window.PublicKeyCredential) { LK.tries = 2; lockSay('This phone can’t check your fingerprint right now.'); $('lk-alt').hidden = false; return; }
+    var ctl = LK.ctl = window.AbortController ? new AbortController() : {};
+    LK.busy = true; lockSay('');
+    navigator.credentials.get({ signal: ctl.signal, publicKey: { challenge: rnd(32), timeout: 60000, userVerification: 'required', allowCredentials: [{ type: 'public-key', id: fromB64(LK.key.id), transports: ['internal'] }] } }).then(function (c) {
+      if (LK.ctl !== ctl) { return; }
+      LK.busy = false; LK.ctl = null;
+      var flags = c && c.response && c.response.authenticatorData ? new Uint8Array(c.response.authenticatorData)[32] : 0;
+      if (!(flags & 4)) { throw new Error('not verified'); }
+      openLock();
+    }).catch(function () {
+      if (LK.ctl && LK.ctl !== ctl) { return; } // a newer prompt took over
+      LK.busy = false; LK.ctl = null;
+      if (!LK.shut) { return; }
+      if (!auto) { LK.tries++; lockSay('That didn’t work. Try again.'); }
+      if (LK.tries >= 2 && sb && LK.key.email) { $('lk-alt').hidden = false; }
+    });
+  }
+  $('lk-go').addEventListener('click', function () { unlock(false); });
+  $('lk-alt').addEventListener('click', function () {
+    var b = $('lk-alt');
+    if (LK.mail) { LK.mail = false; $('lk-mail').hidden = true; $('lk-go').hidden = false; b.textContent = 'Get a code by email'; lockSay(''); return; }
+    b.disabled = true; lockSay('Sending…');
+    sb.auth.signInWithOtp({ email: LK.key.email, options: { shouldCreateUser: false } }).then(function (res) {
+      b.disabled = false;
+      if (res.error) { lockSay(errText(res.error)); return; }
+      LK.mail = true; $('lk-mail').hidden = false; $('lk-go').hidden = true; b.textContent = 'Use your fingerprint';
+      lockSay('We sent a six-digit code to ' + LK.key.email + '.');
+      setTimeout(function () { try { $('lk-code').focus({ preventScroll: true }); } catch (e) {} }, 60);
+    }).catch(function (err) { b.disabled = false; lockSay(errText(err)); });
+  });
+  function lockCode() {
+    var code = String($('lk-code').value || '').replace(/\D/g, '');
+    if (code.length < 6 || LK.busy) { return; }
+    LK.busy = true; lockSay('Checking…');
+    sb.auth.verifyOtp({ email: LK.key.email, token: code, type: 'email' }).then(function (res) {
+      LK.busy = false;
+      if (res.error) { lockSay(errText(res.error)); return; }
+      dropLock(); openLock(); toast('Unlocked. The lock is off now. You can turn it on again in Settings.');
+    }).catch(function (err) { LK.busy = false; lockSay(errText(err)); });
+  }
+  $('lk-code').addEventListener('input', function () { if (String($('lk-code').value).replace(/\D/g, '').length >= 6) { lockCode(); } });
+  $('lk-check').addEventListener('click', lockCode);
+  function dropLock() { LK.key = null; try { localStorage.removeItem(LOCK_KEY); } catch (e) {} paintLock(); }
+  $('s-lock').addEventListener('click', function () {
+    if (LK.key) { dropLock(); toast('The lock is off.'); return; }
+    if (!SYNC.user) { toast('Sign in first, so there’s always a way back in.', { label: 'Sign in', run: function () { openSheet('sheet-account'); } }); return; }
+    if (LK.busy) { return; }
+    LK.busy = true;
+    navigator.credentials.create({ publicKey: {
+      challenge: rnd(32), rp: { name: 'Still' }, user: { id: rnd(16), name: SYNC.user.email || 'Still', displayName: 'Still' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], timeout: 60000, attestation: 'none',
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged', requireResidentKey: false }
+    } }).then(function (c) {
+      LK.busy = false;
+      var key = { id: toB64(c.rawId), email: SYNC.user ? SYNC.user.email || '' : '' };
+      try { localStorage.setItem(LOCK_KEY, JSON.stringify(key)); } catch (e) { toast(NO_ROOM); return; }
+      LK.key = key; paintLock(); toast('Still now opens with your fingerprint.');
+    }).catch(function (err) {
+      LK.busy = false;
+      toast(/NotSupported|Constraint/.test(String(err && err.name)) ? 'Set up a screen lock on this phone first.' : 'Nothing changed. Your fingerprint wasn’t checked.');
+    });
+  });
+  // a sit, a voice note or a recording carries on with the screen off, so those are never covered
+  function lockIdle() { return !med.running && !listenOpen && AF.state !== 'rec'; }
+  document.addEventListener('visibilitychange', function () {
+    if (!LK.key || LK.busy) { return; }
+    if (document.visibilityState === 'hidden') {
+      LK.at = Date.now();
+      if (!LK.shut && lockIdle()) { LK.cover = true; $('lock').hidden = false; $('lock').classList.add('cover'); }
+      return;
+    }
+    if (LK.shut) { unlock(true); return; }
+    if (LK.cover && Date.now() - LK.at > LOCK_AFTER) { shutLock(true); } else if (LK.cover) { openLock(); }
+  });
+  paintLock();
+
   /* ---------- Still Plus (coming soon) ---------- */
   // Customizing is the paid plan. Payments come with the native app; until then this sheet takes names for the waitlist
   // (on this phone, and in plus_waitlist when signed in).
@@ -3959,7 +4186,7 @@
 
   var RENDER = { write: renderWrite, gratitude: renderGratitude, mind: renderMind, patterns: renderPatterns, meditate: paintMed, review: renderReview, settings: paintSettings, affirm: afRender };
   // A sync that lands while you are typing an answer waits: rebuilding the question took the keyboard and your next words away
-  function busyAnswering() { var a = document.activeElement; return current === 'review' && (RV.step === 'step' && a && a.id === 'rv-text' || RV.moving || RV.gathering); }
+  function busyAnswering() { var a = document.activeElement; return current === 'review' && (RV.step === 'step' && a && a.id === 'rv-text' || RV.moving); }
   function renderCurrent() {
     if (busyAnswering()) { return; }
     if (current === 'review' && performance.now() < moonUntil) { clearTimeout(moonWait); moonWait = setTimeout(renderCurrent, moonUntil - performance.now() + 30); return; }
@@ -4098,12 +4325,6 @@
   function playWeek() {
     var el = $('nav-streak'), arc = el.querySelector('.st-arc'), head = el.querySelector('.st-head');
     if (!canMove(el)) { return; }
-    if (streakLook() !== 'ring') {
-      rise(el.querySelector('.st-top'), 250, 14);
-      Array.prototype.forEach.call(el.querySelectorAll('.st-moons > span'), function (m, i) { popIn(m, 440 + i * 80, 1.3); });
-      rise(el.querySelector('.st-note'), 900, 6);
-      return;
-    }
     move(el.querySelector('.st-num'), [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], { duration: 480, delay: 260 });
     if (arc) { move(arc, [{ strokeDashoffset: arc.getAttribute('data-k') }, { strokeDashoffset: 0 }], { duration: 1300, delay: 420, easing: 'cubic-bezier(.4, 0, .2, 1)' }); }
     move(head, [{ opacity: 0, transform: 'rotate(0deg)' }, { opacity: 1, transform: 'rotate(' + (head.getAttribute('data-a') * 0.06).toFixed(1) + 'deg)', offset: 0.08 }, { opacity: 1, transform: 'rotate(' + head.getAttribute('data-a') + 'deg)' }], { duration: 1300, delay: 420, easing: 'cubic-bezier(.4, 0, .2, 1)' });
@@ -4200,6 +4421,15 @@
   // each moon lights up and swells a little as it passes; then it carries on at its usual pace.
   var race = null;
   function sunRace() { if (!reduceMotion) { race = { t0: performance.now() + 520, dur: 1400, prev: [], passed: [] }; } }
+  // A backup that carried something new has landed (version 32): light runs once round the small eclipse's rim, quickly, and its
+  // star flashes. It stays quiet while you type and while anything covers the eclipse.
+  function backedUp() {
+    if (reduceMotion || navOpen || race || !skyCalm()) { return; }
+    race = { t0: performance.now() + 200, dur: 620, prev: [], passed: [], small: true };
+    var svg = ecl.querySelector('.ecl-small');
+    move(svg, [{ transform: 'scale(1.5)' }, { transform: 'scale(1.68)', offset: 0.35 }, { transform: 'scale(1.5)' }], { duration: 520, delay: 780, fill: 'none' });
+    Array.prototype.forEach.call(svg.querySelectorAll('.e-spark'), function (g) { move(g, [{ transform: 'scale(1)' }, { transform: 'scale(1.9)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 560, delay: 760, fill: 'none' }); });
+  }
   function easeIO(p) { return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; }
   function passMoons() {
     var sa = 225 + sunRot;
@@ -4218,7 +4448,7 @@
       var extra = 0, racing = false;
       if (race) {
         var p = (t - race.t0) / race.dur;
-        if (p >= 1 || !navOpen) { race = null; } else if (p > 0) { extra = 360 * easeIO(p); racing = true; }
+        if (p >= 1 || !navOpen && !race.small) { race = null; } else if (p > 0) { extra = 360 * easeIO(p); racing = true; }
       }
       sunRot = (rot + extra) % 360;
       var tr = 'rotate(' + sunRot.toFixed(2) + ' 150 150)';
@@ -4228,8 +4458,12 @@
     requestAnimationFrame(frame);
   }
 
+  // While you type, app.css gives the words the room when the screen is short (the keyboard is up)
+  function typingNow() { var t = document.activeElement; app.classList.toggle('typing', !!(t && (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT' && /^(text|search|email|)$/.test(t.type)) && app.contains(t))); }
+  document.addEventListener('focusin', typingNow); document.addEventListener('focusout', function () { setTimeout(typingNow, 0); });
   app.addEventListener('scroll', function () { if (app.scrollTop || app.scrollLeft) { app.scrollTop = 0; app.scrollLeft = 0; } });
   /* ---------- start ---------- */
+  if (LK.key) { shutLock(false); }
   layout();
   paintCloud();
   paintAccount();
@@ -4281,6 +4515,7 @@
     setTimeout(function () {
       boot.classList.add('done');
       setTimeout(function () { if (boot.parentNode) { boot.parentNode.removeChild(boot); } }, 420);
+      if (LK.shut) { unlock(true); }
       if (dawnDue()) { playDawn(120); }
     }, Math.max(0, BOOT_MIN - since));
   })();

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="theme-color" content="#0B0A13">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="A quiet place to say what you are grateful for.">
@@ -13,8 +13,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="preload" as="image" href="moon.webp?v=31">
-<link rel="stylesheet" href="app.css?v=31">
+<link rel="preload" as="image" href="moon.webp?v=32">
+<link rel="stylesheet" href="app.css?v=32">
 <style>
 /* Opening eclipse. The dark screen paints first, then the eclipse (STILL_ECLIPSE.boot()) fades in, with the sun and the lit
    edge of the rim turning once every 2s and the second layer of rays fading gently in and out. Only transform and opacity move,
@@ -49,13 +49,6 @@
 @keyframes handOut { 0% { transform: scale(1); opacity: 1; } 22% { opacity: 1; } 78% { opacity: 0; } 100% { transform: scale(.4396); opacity: 0; } }
 @keyframes bootFromHand { 0% { transform: scale(2.2748); opacity: 0; } 22% { opacity: 0; } 78% { opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
 </style>
-<script>
-// The look you picked in Settings (night sky, button colour, streak corner), set before anything paints
-try {
-  var LOOK = JSON.parse(localStorage.getItem('still2-look') || '{}') || {};
-  ['sky', 'btn', 'streak'].forEach(function (k) { if (/^[a-z]+$/.test(LOOK[k] || '')) { document.documentElement.setAttribute('data-' + k, LOOK[k]); } });
-} catch (e) {}
-</script>
 <script>setTimeout(function () { var b = document.getElementById('boot'); if (b) { b.classList.add('done'); } }, 10000);</script>
 </head>
 <body>
@@ -70,7 +63,7 @@ try {
   if (hand) { document.getElementById('boot').classList.add('hand'); }
 })();
 </script>
-<script src="eclipse.js?v=31"></script>
+<script src="eclipse.js?v=32"></script>
 <script>(function () {
   var b = document.getElementById('boot'), stage = b && b.querySelector('.b-stage');
   if (!stage || !window.STILL_ECLIPSE) { return; }
@@ -83,7 +76,8 @@ try {
     <defs>
       <radialGradient id="c-corona" cx="50%" cy="50%" r="50%"><stop offset=".55" stop-color="#FFF4D6" stop-opacity=".9"/><stop offset=".63" stop-color="#F6D58A" stop-opacity=".38"/><stop offset=".8" stop-color="#EEC56C" stop-opacity=".09"/><stop offset="1" stop-color="#EEC56C" stop-opacity="0"/></radialGradient>
       <radialGradient id="c-spark" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#FFFEF8"/><stop offset=".35" stop-color="#F6D58A" stop-opacity=".7"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>
-      <linearGradient id="mx-dark"><stop offset="0" stop-color="#2F2855"/><stop offset="1" stop-color="#1B1633"/></linearGradient>
+      <radialGradient id="halo" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#FFE9B3" stop-opacity=".62"/><stop offset=".3" stop-color="#F6D58A" stop-opacity=".3"/><stop offset=".62" stop-color="#F6D58A" stop-opacity=".09"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>
+      <linearGradient id="mx-dark"><stop offset="0" stop-color="#171230"/><stop offset="1" stop-color="#0C0A18"/></linearGradient>
     </defs>
   </svg>
   <div id="stars" class="stars" aria-hidden="true"></div>
@@ -103,7 +97,7 @@ try {
         <h1 class="display" id="w-ask">What are you grateful for?</h1>
         <label class="write-field">
           <span class="sr-only" id="w-text-label">Your moment</span>
-          <textarea id="w-text" rows="1" maxlength="4000" placeholder="Write it down, or say it out loud"></textarea>
+          <textarea id="w-text" rows="1" maxlength="4000" placeholder="Write it down, or tap the mic and say it"></textarea>
         </label>
         <div class="write-actions">
           <button type="button" class="pill-btn kind-btn" id="w-save">Save moment</button>
@@ -125,7 +119,7 @@ try {
 
     <section class="page" id="page-gratitude" aria-label="Gratitude">
       <span class="spill" aria-hidden="true"></span>
-      <header class="pagehead"><h1 class="title">Gratitude</h1></header>
+      <header class="pagehead"><h1 class="title">Gratitude</h1><button type="button" class="icon-btn" id="g-search" aria-label="Search"><span class="msr">search</span></button></header>
       <div class="stage"><div id="g-sky"></div><p class="say" id="g-say"></p><p class="say-sub" id="g-current"></p></div>
       <div class="scroller" id="g-scroll"><div class="tl" id="g-tl"></div></div>
     </section>
@@ -135,7 +129,8 @@ try {
       <span class="m-wash" id="m-wash" aria-hidden="true"></span>
       <header class="pagehead">
         <h1 class="title">Master your Mind</h1>
-        <button type="button" class="icon-btn" id="m-add" aria-label="Add an entry"><span class="msr">add</span></button>
+        <button type="button" class="icon-btn second" id="m-search" aria-label="Search"><span class="msr">search</span></button>
+        <button type="button" class="icon-btn" id="m-add" aria-label="Add a moment"><span class="msr">add</span></button>
       </header>
       <div class="chips kstars" id="m-chips" role="group" aria-label="Show one kind"></div>
       <div class="stage" id="m-stage"><p class="say" id="m-say"></p><p class="say-sub" id="m-sub"></p></div>
@@ -164,6 +159,10 @@ try {
           <div class="s-row s-close"><span id="s-close-sub">Close the day</span><span class="s-time"><span class="s-time-label" id="s-close-label" aria-hidden="true"></span><input type="time" id="s-close-at"></span></div>
         </div>
         <div class="s-group">
+          <button type="button" class="switch-row" id="s-lock" role="switch" aria-checked="false" aria-describedby="s-lock-sub" hidden>
+            <span class="switch-text"><span class="switch-label">Lock with your fingerprint</span><span class="switch-sub" id="s-lock-sub">Your phone’s screen lock opens it too</span></span>
+            <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
           <button type="button" class="switch-row" id="s-local" role="switch" aria-checked="false" aria-describedby="s-local-sub">
             <span class="switch-text"><span class="switch-label">Keep it on this phone only</span><span class="switch-sub" id="s-local-sub"></span></span>
             <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
@@ -174,7 +173,6 @@ try {
           <input type="file" id="s-file" accept=".json,application/json" hidden>
         </div>
         <div class="s-group">
-          <button type="button" class="s-row" id="s-look"><span>Try other looks</span><span class="s-val" id="s-look-sub"></span></button>
           <button type="button" class="s-row" id="s-custom"><span>Make Still yours</span><span class="s-val">Still Plus</span></button>
           <button type="button" class="switch-row" id="a-demo" role="switch" aria-checked="false" aria-describedby="a-demo-sub" hidden>
             <span class="switch-text"><span class="switch-label">Demo mode</span><span class="switch-sub" id="a-demo-sub"></span></span>
@@ -187,7 +185,7 @@ try {
 
     <section class="page" id="page-meditate" aria-label="Meditate">
       <span class="spill" aria-hidden="true"></span>
-      <header class="pagehead med-fade"><h1 class="title">Meditate</h1></header>
+      <header class="pagehead med-fade"><h1 class="title">Meditate</h1><p class="med-total" id="d-total"></p></header>
       <div class="med">
         <div class="med-shape" id="d-shape">
           <div class="med-dial">
@@ -238,7 +236,7 @@ try {
     <button type="button" class="icon-btn" id="nav-settings" aria-label="Settings" tabindex="-1"><span class="msr">settings</span></button>
     <button type="button" class="streak" id="nav-streak" tabindex="-1"></button>
     <span class="close-glow" id="nav-close-glow" aria-hidden="true" hidden></span>
-    <div class="close-wrap" id="nav-close-wrap"><button type="button" class="pill-btn" id="nav-close" tabindex="-1" hidden>Close today</button></div>
+    <div class="close-wrap" id="nav-close-wrap"><button type="button" class="pill-btn" id="nav-close" tabindex="-1" hidden>Close the day</button></div>
   </div>
 
   <span id="grow" aria-hidden="true"></span>
@@ -254,7 +252,7 @@ try {
         <span class="sr-only">What happened</span>
         <textarea id="mind-text" rows="3" maxlength="4000"></textarea>
       </label>
-      <button type="button" class="pill-btn" id="mind-save">Save entry</button>
+      <button type="button" class="pill-btn" id="mind-save">Save moment</button>
     </div>
   </div>
 
@@ -304,7 +302,7 @@ try {
         <p class="small muted">Your journal stays as it is.</p>
         <button type="button" class="text-btn sh-words-reset" id="sh-words-reset" hidden>Back to the original words</button>
       </div>
-      <button type="button" class="switch-row" id="sh-bal" role="switch" aria-checked="true" aria-describedby="sh-bal-sub">
+      <button type="button" class="switch-row" id="sh-bal" role="switch" aria-checked="false" aria-describedby="sh-bal-sub">
         <span class="switch-text"><span class="switch-label">The day’s balance</span><span class="sr-only" id="sh-bal-sub"></span></span>
         <span class="switch" aria-hidden="true"><span class="switch-thumb"></span></span>
       </button>
@@ -409,12 +407,13 @@ try {
     </div>
   </div>
 
-  <div class="sheet" id="sheet-looks" aria-hidden="true">
-    <div class="scrim" data-close style="background:rgba(7,5,15,.18)"></div>
-    <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="look-title">
-      <div class="sheet-head"><h2 id="look-title">Try other looks</h2><button type="button" class="icon-btn" data-close aria-label="Close"><span class="msr">close</span></button></div>
-      <div class="look-sample" aria-hidden="true"><span class="pill-btn" style="display:inline-flex;align-items:center;cursor:default">Save moment</span></div>
-      <div id="look-groups"></div>
+  <div class="sheet full" id="sheet-search" aria-hidden="true">
+    <div class="scrim" data-close></div>
+    <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="se-title">
+      <header class="pagehead"><h2 class="title" id="se-title">Search</h2><button type="button" class="icon-btn" data-close aria-label="Close"><span class="msr">close</span></button></header>
+      <label class="se-field"><span class="msr" aria-hidden="true">search</span><input type="text" id="se-q" placeholder="A word, a person, a month" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search your moments"><button type="button" class="icon-btn" id="se-x" aria-label="Clear" hidden><span class="msr">close</span></button></label>
+      <p class="se-n" id="se-n" role="status"></p>
+      <div class="se-list" id="se-list"></div>
     </div>
   </div>
 
@@ -422,15 +421,28 @@ try {
     <div class="scrim"></div>
     <div class="sheet-body" role="alertdialog" aria-modal="true" aria-labelledby="x-title" aria-describedby="x-text">
       <h2 class="c-head" id="x-title">Leave Still?</h2>
-      <p class="c-text" id="x-text">What you wrote on Write isn't saved yet. It will wait for you as a draft, but if you meant to save it, stay. Swipe back once more to leave.</p>
+      <p class="c-text" id="x-text">What you wrote on Write isn’t saved yet. It will wait for you as a draft, but if you meant to save it, stay. Swipe back once more to leave.</p>
       <button type="button" class="pill-btn" id="x-stay">Stay</button>
     </div>
   </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
 </div>
-<script src="icons.js?v=31"></script>
-<script src="vendor/supabase.js?v=31"></script>
-<script src="app.js?v=31"></script>
+
+<!-- The lock (version 32): over everything while Still is locked or in the background -->
+<div id="lock" role="dialog" aria-modal="true" aria-label="Still is locked" hidden>
+  <div class="lk-ecl" id="lk-ecl" aria-hidden="true"></div>
+  <p class="say">Still is locked.</p>
+  <p class="say-sub" id="lk-sub" role="status"></p>
+  <button type="button" class="pill-btn" id="lk-go">Unlock</button>
+  <div class="lk-mail" id="lk-mail" hidden>
+    <label class="field"><span>Code</span><input type="text" id="lk-code" inputmode="numeric" autocomplete="one-time-code" maxlength="8"></label>
+    <button type="button" class="pill-btn" id="lk-check">Open Still</button>
+  </div>
+  <button type="button" class="text-btn" id="lk-alt" hidden>Get a code by email</button>
+</div>
+<script src="icons.js?v=32"></script>
+<script src="vendor/supabase.js?v=32"></script>
+<script src="app.js?v=32"></script>
 </body>
 </html>
