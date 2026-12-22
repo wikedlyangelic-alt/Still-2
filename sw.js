@@ -1,10 +1,10 @@
 // Still 2: keeps the app working offline. Your entries live in the phone's storage and in Supabase, not in this cache.
-const CACHE = 'still2-v32';
-const V = '?v=32';
+const CACHE = 'still2-v33';
+const V = '?v=33';
 // Fonts never change, so they keep a cache of their own that survives updates.
 const FONTS = 'still2-fonts';
 // The page asks for every script and style with the version on the end, so a phone can never mix old and new files.
-const CORE = ['./', './index.html', './app.css' + V, './app.js' + V, './icons.js' + V, './eclipse.js' + V, './vendor/supabase.js' + V, './moon.webp' + V, './manifest.webmanifest', './icon-eclipse-192.png', './icon-eclipse-512.png', './apple-touch-icon-eclipse.png', './badge-96.png'];
+const CORE = ['./', './index.html', './app.css' + V, './app.js' + V, './icons.js' + V, './eclipse.js' + V, './vendor/supabase.js' + V, './moon.webp' + V, './manifest.webmanifest', './icon-still-192.png', './icon-still-512.png', './apple-touch-icon-still.png', './badge-96.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(CORE)).then(() => self.skipWaiting()));
@@ -62,7 +62,7 @@ self.addEventListener('push', (event) => {
   const title = d.title || 'Still';
   event.waitUntil(self.registration.showNotification(title, {
     body: d.body || 'What are you grateful for right now?',
-    icon: './icon-eclipse-192.png',
+    icon: './icon-still-192.png',
     badge: './badge-96.png',
     tag: d.tag || 'still-reminder',
     renotify: true,

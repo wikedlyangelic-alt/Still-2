@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 32; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 33; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -49,14 +49,12 @@
   function times(n) { return n === 1 ? 'once' : n === 2 ? 'twice' : words(n) + ' times'; }
   function listOf(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]; }
   function plural(n, one) { return n + ' ' + (n === 1 ? one : one + 's'); }
-  function dayInfo(d, count, noun) {
+  function dayInfo(d) {
     var today = todayStart();
     var diff = Math.round((today - startOfDay(d)) / 86400000);
     var md = MONTHS[d.getMonth()] + ' ' + d.getDate() + (d.getFullYear() !== today.getFullYear() ? ', ' + d.getFullYear() : '');
-    // the medallion carries the day's number, so the heading says only which day it was and the line under it the count;
-    // the full date shows once, in the line under the screen's title (version 19)
-    var title = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff < 7 ? WEEKDAYS[d.getDay()] : md;
-    return { num: d.getDate(), title: title, sub: words(count) + ' ' + (count === 1 ? noun : noun + 's'), label: WEEKDAYS[d.getDay()] + ', ' + md };
+    // the number in its ring says which date it was, so the heading says only which day
+    return { num: d.getDate(), title: diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff < 7 ? WEEKDAYS[d.getDay()] : md };
   }
 
   var toastTimer = null, toastAct = null;
@@ -166,6 +164,7 @@
     if (!m) { return null; }
     var snap = JSON.parse(JSON.stringify(m));
     m.deleted_at = new Date().toISOString(); touch(m);
+    if (table === 'moments') { tendSent(); }
     return snap;
   }
   function restoreEntry(table, snap) {
@@ -314,6 +313,7 @@
         dirtyAll();
         renderCurrent();
         if (sent.some(function (m) { return m.synced; })) { backedUp(); }
+        tendSent();
         if (SYNC.again) { SYNC.again = false; return syncNow(); }
         return true;
       }).catch(function (err) {
@@ -962,29 +962,12 @@
   }
   // a block rises a little and fades in
   function rise(el, delay, dist) { return move(el, [{ opacity: 0, transform: 'translateY(' + (dist || 12) + 'px)' }, { opacity: 1, transform: 'none' }], { duration: 440, delay: delay || 0 }); }
-  // a number counts up from zero, easing out (text only); fmt turns the number into the words shown
-  function countUp(el, to, delay, dur, fmt) {
-    if (!el || !canMove(el) || !(to > 0)) { return; }
-    fmt = fmt || String;
-    var t0 = performance.now() + (delay || 0);
-    el.textContent = fmt(0);
-    var step = function (t) {
-      if (!el.isConnected) { return; }
-      var k = Math.min(1, Math.max(0, (t - t0) / dur));
-      el.textContent = fmt(k >= 1 ? to : Math.round(to * (1 - Math.pow(1 - k, 3))));
-      if (k < 1) { requestAnimationFrame(step); }
-    };
-    requestAnimationFrame(step);
-  }
-
   /* ---------- the look (version 30) ---------- */
-  // One star for the whole app: a round core with short rays (the CSS copy is --star). R is its reach.
-  var STAR_D = 'M0-12L.85-2.1 3.4-3.4 2.1-.85 12 0 2.1.85 3.4 3.4.85 2.1 0 12-.85 2.1-3.4 3.4-2.1.85-12 0-2.1-.85-3.4-3.4-.85-2.1Z';
-  function starSvg(x, y, R, fill) { return '<g transform="translate(' + x + ' ' + y + ') scale(' + (R / 12).toFixed(3) + ')" fill="' + fill + '"><path d="' + STAR_D + '"/><circle r="2.9"/></g>'; }
-  // with its halo, as one group that can pop in on its own
-  // (version 32: the halo is a soft glow that fades to nothing, #halo in index.html; it used to be a flat disc)
-  function starGroup(x, y, R, core, cls) { return '<g class="' + (cls || 'sg') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (R * 1.5).toFixed(1) + '" fill="url(#halo)"/>' + starSvg(x, y, R, core) + '</g>'; }
-  function popIn(el, at, peak) { return move(el, [{ opacity: 0, transform: 'scale(0) rotate(-50deg)' }, { opacity: 1, transform: 'scale(' + (peak || 1.5) + ') rotate(0deg)', offset: 0.45 }, { opacity: 1, transform: 'none' }], { duration: 620, delay: at || 0 }); }
+  // One star for the whole app (version 33): a point of light with a soft glow, the way a star looks in a photograph. It has no
+  // rays: the four-pointed sparkle it replaced is what every AI product uses, and Andrew saw it. The CSS copy is --star. R is its reach.
+  function starSvg(x, y, R, fill) { return '<g fill="' + fill + '"><circle cx="' + x + '" cy="' + y + '" r="' + (R * 0.34).toFixed(1) + '" opacity=".32"/><circle cx="' + x + '" cy="' + y + '" r="' + (R * 0.2).toFixed(1) + '"/></g>'; }
+  function starGroup(x, y, R, core, cls) { return '<g class="' + (cls || 'sg') + '"><circle cx="' + x + '" cy="' + y + '" r="' + (R * 1.1).toFixed(1) + '" fill="url(#halo)"/>' + starSvg(x, y, R, core) + '</g>'; }
+  function popIn(el, at, peak) { return move(el, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(' + (peak || 1.5) + ')', offset: 0.45 }, { opacity: 1, transform: 'none' }], { duration: 620, delay: at || 0 }); }
 
   // One moon for the whole app: a picture of the full moon with its dark side drawn over it. q is how much is lit.
   // side 'r': the dark is on the right, so it is lit from the left (every still moon); 'l' only while it waxes.
@@ -1000,32 +983,24 @@
   }
   function share01(f, p) { return f + p ? f / (f + p) : 0; }
 
-  // The night sky: a still field drawn once, then a few dozen stars that twinkle at their own pace (opacity and transform
-  // only). Real star colours: mostly warm white, some blue-white, a few amber.
+  // The night sky (version 33): fewer, softer points of light, kept out from behind your words. The still ones sit near the top,
+  // the bottom and the two edges; a handful of those breathe slowly. Real star colours: mostly warm white, some blue-white, a few amber.
   var SKY = ['#F6EBCF', '#F6EBCF', '#F6EBCF', '#FFF8E8', '#CBD9FF', '#DCE5FF', '#FFCF96'];
-  function sprinkle(el, still, alive, rays, seed) {
-    var s = seed, rnd = function () { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }, i, d;
+  function sprinkle(el, still, alive, seed) {
+    var s = seed, rnd = function () { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; }, i;
     var tone = function () { return SKY[Math.floor(rnd() * SKY.length)]; };
+    var spot = function (j) { var z = j % 5; return z === 0 ? [rnd() * 6, rnd() * 100] : z === 1 ? [94 + rnd() * 6, rnd() * 100] : z === 2 ? [rnd() * 100, rnd() * 4] : [rnd() * 100, 78 + rnd() * 22]; };
     var html = '<span class="haze" style="border-radius:0;opacity:1;background-color:transparent"></span><svg aria-hidden="true" focusable="false">';
-    for (i = 0; i < still; i++) { html += '<circle cx="' + (rnd() * 100).toFixed(2) + '%" cy="' + (rnd() * 100).toFixed(2) + '%" r="' + (0.4 + rnd() * 0.55).toFixed(2) + '" fill="' + tone() + '" opacity="' + (0.12 + rnd() * 0.26).toFixed(2) + '"/>'; }
+    for (i = 0; i < still; i++) { var p = spot(i), big = rnd() < 0.16; html += '<circle cx="' + p[0].toFixed(2) + '%" cy="' + p[1].toFixed(2) + '%" r="' + (big ? 0.85 + rnd() * 0.35 : 0.35 + rnd() * 0.4).toFixed(2) + '" fill="' + tone() + '" opacity="' + (big ? 0.4 + rnd() * 0.25 : 0.14 + rnd() * 0.24).toFixed(2) + '"/>'; }
     html += '</svg>';
-    for (i = 0; i < alive + rays; i++) {
-      var ray = i >= alive;
-      d = ray ? 8 + rnd() * 4 : 1.5 + rnd() * 0.9;
-      // the few bright ones keep to the edges, out of the way of your words
-      var px = rnd() * 100, py = rnd() * 100;
-      if (ray) { var side = (i - alive) % 5; px = side === 0 ? 2 + rnd() * 3 : side === 1 ? 94 + rnd() * 3 : side === 2 ? 34 + rnd() * 16 : side === 3 ? 58 + rnd() * 14 : 58 + rnd() * 14; py = side < 2 ? 20 + rnd() * 52 : side === 3 ? 1.5 + rnd() * 2.5 : 88 + rnd() * 9; }
-      html += '<span' + (ray ? ' class="ray"' : '') + ' style="--sc:' + tone() + ';left:' + px.toFixed(2) + '%;top:' + py.toFixed(2) + '%;width:' + d.toFixed(2) + 'px;height:' + d.toFixed(2) + 'px;animation:' + (ray ? 'twC' : rnd() < 0.55 ? 'twA' : 'twB') + ' ' + ((ray ? 5 : 2.6) + rnd() * 5).toFixed(1) + 's ease-in-out -' + (rnd() * 9).toFixed(1) + 's infinite"></span>';
+    for (i = 0; i < alive; i++) {
+      var q = spot(i + 1), d = 1.5 + rnd() * 0.8;
+      html += '<span style="--sc:' + tone() + ';left:' + q[0].toFixed(2) + '%;top:' + q[1].toFixed(2) + '%;width:' + d.toFixed(2) + 'px;height:' + d.toFixed(2) + 'px;animation:' + (rnd() < 0.6 ? 'twA' : 'twB') + ' ' + (5 + rnd() * 6).toFixed(1) + 's ease-in-out -' + (rnd() * 9).toFixed(1) + 's infinite"></span>';
     }
     el.innerHTML = html;
   }
-  sprinkle($('stars'), 44, 17, 5, 20261207);
-  sprinkle($('nav-stars'), 44, 17, 5, 20261214);
-
-  // The star on a button's rim runs once round it when you press it, and when a screen opens
-  function lapOnce(b) { if (!b || reduceMotion) { return; } b.classList.remove('lap'); void b.offsetWidth; b.classList.add('lap'); }
-  document.addEventListener('pointerdown', function (e) { var b = e.target.closest && e.target.closest('.pill-btn'); if (b && !b.disabled) { lapOnce(b); } });
-  document.addEventListener('animationend', function (e) { if (e.animationName === 'rimLap') { e.target.classList.remove('lap'); } });
+  sprinkle($('stars'), 40, 6, 20261207);
+  sprinkle($('nav-stars'), 40, 6, 20261214);
 
   /* ---------- the star line with travelling light ---------- */
   function Timeline(scrollEl, tlEl, currentEl, onMore, onEarlier) {
@@ -1047,7 +1022,6 @@
     });
     if (window.ResizeObserver) { new ResizeObserver(function () { self.measure(); }).observe(tlEl); }
   }
-  var SVGNS = 'http://www.w3.org/2000/svg';
   Timeline.prototype.render = function (html) {
     var gid = 'tlg-' + this.tl.id;
     this.tl.innerHTML = '<svg class="tl-svg" aria-hidden="true"><defs><linearGradient id="' + gid + '" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="1"><stop offset="0" class="tl-stop-a"></stop><stop offset="1" class="tl-stop-b"></stop></linearGradient></defs><path class="tl-track-path"></path><path class="tl-lit-path" stroke="url(#' + gid + ')"></path></svg><span class="tl-head"></span>' + html;
@@ -1117,39 +1091,11 @@
     }
     if (this.current && nodes.length) { this.current.textContent = label; }
   };
-  // Opening the screen: a comet of light runs down the line; each star flashes as it passes and its entry rises in.
-  // Only what is on screen takes part. The usual light (one lit star at the top) is in place underneath when it ends.
-  Timeline.prototype.intro = function (delay) {
-    if (!canMove(this.tl) || !this.svg) { return; }
-    var top = this.scroll.scrollTop, bottom = top + this.scroll.clientHeight;
-    var nodes = this.nodes.filter(function (n) { return n.y > top - 30 && n.y < bottom + 10; });
-    if (!nodes.length) { return; }
-    var y0 = nodes[0].y, span = Math.max(1, nodes[nodes.length - 1].y - y0), T = Math.min(900, 280 + span * 1.2);
-    move(this.svg, [{ opacity: 0 }, { opacity: 1 }], { duration: 520, delay: delay, easing: 'ease' });
-    if (nodes.length > 1) {
-      var comet = document.createElement('span');
-      comet.className = 'tl-comet';
-      this.tl.appendChild(comet);
-      var path = nodes.map(function (n) { return { transform: 'translate(' + (n.x - 6) + 'px,' + (n.y - 6) + 'px)', offset: (n.y - y0) / span }; });
-      var run = move(comet, path, { duration: T, delay: delay, easing: 'linear', fill: 'both' });
-      move(comet, [{ opacity: 0 }, { opacity: 1, offset: 0.08 }, { opacity: 1, offset: 0.86 }, { opacity: 0 }], { duration: T, delay: delay, easing: 'linear', fill: 'both' });
-      if (run) { run.onfinish = run.oncancel = function () { comet.remove(); }; } else { comet.remove(); }
-      if (this.headEl) { move(this.headEl, [{ opacity: 0 }, { opacity: 0 }], { duration: delay + T, fill: 'none' }); }
-    }
-    nodes.forEach(function (n) {
-      var at = delay + (n.y - y0) / span * T;
-      rise(n.el, Math.max(0, at - 70), 8);
-      var dot = n.el.querySelector(n.day ? '.tl-medal' : '.tl-dot');
-      if (n.day) { move(dot, [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1.08)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, delay: at }); return; }
-      move(dot, [{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(2.2)', opacity: 1, offset: 0.4 }, { transform: 'scale(1)', opacity: 1 }], { duration: 560, delay: at });
-      move(dot, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.5)', offset: 0.35 }, { opacity: 0, transform: 'scale(2.4)' }], { duration: 760, delay: at, pseudoElement: '::after', fill: 'none' });
-    });
-  };
   // Stars sit left and right of the line in turn, so the line zigzags. The id keeps each star where it was.
   function zigX(j, id) {
     var h = 0, s = String(id || j);
     for (var i = 0; i < s.length; i++) { h = (h * 31 + s.charCodeAt(i)) >>> 0; }
-    return 36 + (j % 2 === 0 ? 1 : -1) * (7 + h % 12);
+    return 36 + (j % 2 === 0 ? 1 : -1) * (3 + h % 6);
   }
 
   function groupByDay(list) {
@@ -1180,19 +1126,19 @@
   // supabase/functions/push/index.ts (same kinds, same order).
   var KINDS = {
     gratitude: { label: 'Gratitude', short: 'gratitude', color: '#F6D58A', ask: 'Write it down, or tap the mic and say it',
-      qs: ['What are you grateful for?', 'What made you smile today?', 'What small thing happens every day that you appreciate or enjoy?', 'What’s something that went in your favor today?', 'What’s a small joy you indulged in today?', 'What’s something about your health you’re grateful for?', 'What’s something about your friends or family you’re grateful for?', 'What’s something about your job you are grateful for?', 'What’s something you have now that you once wished for?', 'What’s something about where you live that you’re grateful for?'] },
+      qs: ['What are you grateful for?', 'What made you smile today?', 'What small daily thing do you enjoy?', 'What went in your favor today?', 'What small joy did you indulge in?', 'What’s good about your health?', 'What’s good about your friends or family?', 'What’s good about your job?', 'What do you have that you once wished for?', 'What’s good about where you live?'] },
     others: { label: 'Thinking of others', short: 'thinking of others', color: '#93D6B1', ask: 'Who did you think of and what did you do?',
       qs: ['Who did you think of today?', 'Did you do something kind for someone?', 'Who did you check in on today?', 'What did you do for a stranger today?', 'Who did you try to understand today?', 'Who did you try to comfort today?', 'Who did you try to empathize with today?', 'Who could use a message from you today?', 'Whose day did you make a little easier?', 'Who did you really listen to today?'] },
     resentful: { label: 'Resentment', short: 'resentment', color: '#E6AFE0', ask: 'What upset or frustrated you?',
-      qs: ['Did anyone upset you so far today?', 'Did someone do an injustice to you or someone else?', 'Who are you replaying an argument with?', 'What felt unfair today?', 'Who cut you off in traffic today?', 'What small thing irritated you today?', 'What did you expect from someone that didn’t happen?', 'What did someone say that you can’t let go of?', 'Who are you keeping score with?', 'Who do you wish had treated you differently?'] },
+      qs: ['Did anyone upset you so far today?', 'Did someone do you an injustice?', 'Who are you replaying an argument with?', 'What felt unfair today?', 'Who cut you off in traffic today?', 'What small thing irritated you today?', 'Who didn’t do what you expected?', 'What words can’t you let go of?', 'Who are you keeping score with?', 'Who should have treated you better?'] },
     selfish: { label: 'Selfishness', short: 'selfishness', color: '#F3B680', ask: 'Where did you think only of yourself today?',
-      qs: ['Where did you put yourself first today?', 'Did you try to get ahead at someone else’s expense?', 'Did you choose yourself and try to justify it today?', 'Who didn’t you make time for today?', 'Where did you want credit or attention?', 'Did you leave a mess or a job for someone else?', 'Where did you get impatient because things didn’t go your way?', 'Did you interrupt or talk over someone?', 'What did you keep to yourself that you could have shared?', 'Where did comfort win over doing the right thing?'] },
+      qs: ['Where did you put yourself first today?', 'Did you get ahead at someone’s expense?', 'Did you choose yourself, then justify it?', 'Who didn’t you make time for today?', 'Where did you want credit or attention?', 'Did you leave a mess for someone else?', 'Where did you lose patience today?', 'Did you interrupt or talk over someone?', 'What could you have shared but didn’t?', 'Where did comfort win over what’s right?'] },
     afraid: { label: 'Fear', short: 'fear', color: '#A4C5FF', ask: 'Where did you have fear or feel afraid?',
-      qs: ['What are you worried about right now?', 'Who are you worried about impressing?', 'What are you avoiding?', 'What feels uncertain right now?', 'What are you afraid someone thinks of you?', 'What “what if” keeps running through your head?', 'Where did you play it safe today?', 'What are you afraid of losing?', 'What conversation are you dreading?', 'Where did you stay quiet when you wanted to speak up?'] },
+      qs: ['What are you worried about right now?', 'Who are you worried about impressing?', 'What are you avoiding?', 'What feels uncertain right now?', 'What are you afraid someone thinks of you?', 'What “what if” is stuck in your head?', 'Where did you play it safe today?', 'What are you afraid of losing?', 'What conversation are you dreading?', 'Where did you stay quiet today?'] },
     dishonest: { label: 'Dishonesty', short: 'dishonesty', color: '#83D4DD', ask: 'Where were you dishonest or withholding the truth?',
-      qs: ['Did you tell a white lie today?', 'Did you embellish something today?', 'Where did you pretend to be fine with someone?', 'Did you say yes when you meant no?', 'Did you agree with something just to keep the peace?', 'Did you give an excuse that wasn’t the real reason?', 'Did you promise something you don’t plan to do?', 'Where did you act more sure than you felt?', 'Did you take credit you didn’t fully earn?', 'Were you honest with yourself today?'] },
+      qs: ['Did you tell a white lie today?', 'Did you embellish something today?', 'Where did you pretend to be fine?', 'Did you say yes when you meant no?', 'Did you agree just to keep the peace?', 'Did you give a false excuse?', 'Did you promise what you won’t do?', 'Where did you act more sure than you felt?', 'Did you take credit you didn’t fully earn?', 'Were you honest with yourself today?'] },
     judging: { label: 'Judgment', short: 'judgment', color: '#FFABA3', ask: 'Who or what, and what did you assume?',
-      qs: ['Did you judge a person, place or idea?', 'Who did you make assumptions about?', 'Who or what did you write off early?', 'Where were you critical, not curious?', 'Who did you compare yourself to today?', 'What did you assume someone meant?', 'Who did you judge by how they looked?', 'Where did you think you knew better?', 'Who did you label instead of trying to understand?', 'Were you hard on yourself today?'] },
+      qs: ['Did you judge a person, place or idea?', 'Who did you make assumptions about?', 'Who or what did you write off early?', 'Where were you critical, not curious?', 'Who did you compare yourself to today?', 'What did you assume someone meant?', 'Who did you judge by how they looked?', 'Where did you think you knew better?', 'Who did you label too quickly?', 'Were you hard on yourself today?'] },
     // no longer offered; kept so anything older still shows and counts
     angry: { label: 'Anger', short: 'anger', color: '#D9A29A', ask: 'Where did it land, and on whom?', qs: ['What made you angry?'] },
     // the locked last stop on the wheel: your own categories come with Still Plus
@@ -1214,7 +1160,7 @@
   }
 
   // Write (version 21: no date or clock at the top; the field is one line that grows, so you write right on the line)
-  function renderWrite() { fitWrite(); paintToday(); }
+  function renderWrite() { fitWrite(); paintSend(); }
   // The field is as tall as what is in it (or its placeholder, while empty), so the line sits right under the words.
   // A hidden twin measures it, so the real field's text and caret are never touched while you type.
   var wTwin = null;
@@ -1229,39 +1175,11 @@
     }
     if (!ta.offsetWidth) { return; }
     wTwin.style.width = ta.offsetWidth + 'px';
-    wTwin.value = ta.value || ta.placeholder || ' ';
+    wTwin.value = ta.value || ' ';
     var h = wTwin.scrollHeight + (wTwin.offsetHeight - wTwin.clientHeight);
     ta.style.height = h + 'px';
     ta.style.overflowY = h >= 190 ? 'auto' : 'hidden';
   }
-
-  // Today's sky: the first three gratitudes are joined by a line, as in "Three for today." After that every new one is
-  // its own star around them, with no line, so a day can hold as many as you write.
-  var SKY3 = [[30, 56], [110, 26], [190, 50]];
-  var SKYX = [[70, 10], [150, 72], [216, 16], [8, 20], [128, 60], [58, 80], [168, 6], [84, 54], [232, 74], [138, 2], [40, 28], [196, 88], [98, 86], [246, 44], [-14, 66], [112, -4]];
-  // more places than anyone fills in a day (version 32; it used to stop at 19 stars): each new one is found where there is room,
-  // always in the same order, so a star never moves
-  (function () {
-    var g = 3, r = function () { g = (g * 16807) % 2147483647; return g / 2147483647; }, all = SKY3.concat(SKYX), t = 0;
-    while (SKYX.length < 117 && t++ < 9000) {
-      var x = Math.round(-16 + r() * 252), y = Math.round(-14 + r() * 102), room = SKYX.length < 40 ? 13 : SKYX.length < 70 ? 10 : 8;
-      if (all.every(function (p) { return Math.hypot(p[0] - x, p[1] - y) > room; })) { SKYX.push([x, y]); all.push([x, y]); }
-    }
-  })();
-  function skySvg(n, w) {
-    var html = '<svg class="sky3" viewBox="0 0 220 84" width="' + w + '" height="' + Math.round(w * 84 / 220) + '" overflow="visible" aria-hidden="true" focusable="false">', i;
-    for (i = 0; i < 2; i++) { html += '<path class="sl" d="M' + SKY3[i].join(' ') + 'L' + SKY3[i + 1].join(' ') + '" stroke="' + (n > i + 1 ? '#F6D58A' : '#6F688A') + '" stroke-width="1.2" stroke-linecap="round" opacity="' + (n > i + 1 ? '.55' : '.4') + '"/>'; }
-    for (i = 0; i < 3; i++) { html += i < n ? starGroup(SKY3[i][0], SKY3[i][1], i === 2 ? 17 : 14, i === 2 ? '#FFF8E6' : '#FFE9B3') : '<circle class="st-slot" cx="' + SKY3[i][0] + '" cy="' + SKY3[i][1] + '" r="4.4" fill="var(--bg)" stroke="#6F688A" stroke-width="1.3"/>'; }
-    for (i = 3; i < Math.min(n, 3 + SKYX.length); i++) { html += starGroup(SKYX[i - 3][0], SKYX[i - 3][1], (n > 30 ? 4.4 : 6) + (i * 7) % 4, '#FFE9B3'); }
-    return html + '</svg>';
-  }
-  function paintToday(fresh) {
-    var n = gratitudesOn(todayKey()), b = $('w-today');
-    b.innerHTML = skySvg(n, 104);
-    b.setAttribute('aria-label', (n ? capital(words(n)) + (n === 1 ? ' gratitude' : ' gratitudes') : 'No gratitudes') + ' today. Open Gratitude.');
-    if (fresh) { var g = b.querySelectorAll('.sg'); popIn(g[g.length - 1], 200, 2.2); }
-  }
-  $('w-today').addEventListener('click', function () { go('gratitude'); });
 
   // the kind wheel: swipe up or down; when it stops, the one in the middle locks in and Write takes its colour
   var voiceTone = '#F6D58A';
@@ -1312,29 +1230,17 @@
       clearTimeout(plusTimer);
       plusTimer = setTimeout(function () { if (wKind === 'own' && current === 'write' && !navOpen) { openPlus(); } }, reduceMotion ? 400 : PLUS_AFTER);
     }
-    var label = k === 'gratitude' ? 'Save moment' : k === 'own' ? 'See Still Plus' : 'Save as ' + K.short;
-    $('w-save').textContent = label; $('w-listen-save').textContent = label;
-    $('w-text').placeholder = K.ask;
+    paintSend();
     fitWrite();
     $('w-text-label').textContent = k === 'gratitude' ? 'Your moment' : 'What happened';
     var ask = $('w-ask'), q = question(k);
-    var paintQ = function () { ask.textContent = q; ask.classList.toggle('long', q.length > 28); ask.classList.toggle('longer', q.length > 48); };
+    var paintQ = function () { ask.textContent = q; ask.classList.toggle('long', q.length > 28); };
     if (changed && !quiet && !reduceMotion) {
-      // the old question lifts away, the new one slides up into its place, and the kind's colour spreads from the wheel
+      // the old question fades out and the new one fades in; nothing else moves (version 33)
       ask.classList.add('out');
-      setTimeout(function () { paintQ(); ask.classList.remove('out'); ask.classList.add('in'); void ask.offsetWidth; ask.classList.remove('in'); }, 150);
-      spreadColour(K.color); // the picked kind's own ring runs its lap (app.css, kwLap); the Save button stays still
+      setTimeout(function () { paintQ(); ask.classList.remove('out'); }, 150);
     } else { paintQ(); }
     if (changed && !quiet) { try { if (navigator.vibrate) { navigator.vibrate(10); } } catch (e) {} }
-  }
-  function spreadColour(c) {
-    var w = $('w-wash'), page = $('page-write');
-    if (!canMove(w) || current !== 'write') { return; }
-    var kr = kwEl.getBoundingClientRect(), pr = page.getBoundingClientRect();
-    w.style.top = (kr.top + kr.height / 2 - pr.top) + 'px';
-    w.style.background = 'radial-gradient(circle, ' + c + '80 0%, ' + c + '38 40%, transparent 70%)';
-    w.getAnimations().forEach(function (a) { a.cancel(); });
-    move(w, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(2.8)', offset: 0.32 }, { opacity: 0, transform: 'scale(8)' }], { duration: 1100, fill: 'none' });
   }
   kwEl.addEventListener('scroll', function () {
     if (!kwTick) { kwTick = true; requestAnimationFrame(function () { kwTick = false; paintKindWheel(); }); }
@@ -1410,14 +1316,14 @@
   }
   var ECL_SVG = function (cls, size) {
     return '<svg class="' + cls + '" viewBox="0 0 100 100" width="' + size + '" height="' + size + '" overflow="visible" aria-hidden="true" focusable="false">' +
-      '<g class="c-body"><circle cx="50" cy="50" r="50" fill="url(#c-corona)"/><circle cx="50" cy="50" r="29" fill="#050409"/><circle cx="50" cy="50" r="29" fill="none" stroke="#FFE9B3" stroke-width="1.1" opacity=".85"/></g>' +
+      '<g class="c-body"><circle cx="50" cy="50" r="50" fill="url(#c-corona)"/><circle cx="48.9" cy="48.85" r="30" fill="#FFF1CC"/><circle cx="50" cy="50" r="29" fill="#050409" stroke="#F6DDA0" stroke-width=".9"/></g>' +
       '<g class="c-orbit"><circle cx="30" cy="29" r="10" fill="url(#c-spark)"/><circle cx="26.97" cy="32.39" r="3" fill="#FFF1CC" opacity=".75"/><circle cx="24.48" cy="36.2" r="2.6" fill="#F6D58A" opacity=".55"/><circle cx="22.65" cy="40.37" r="2.2" fill="#F6D58A" opacity=".38"/><circle cx="21.47" cy="44.76" r="1.8" fill="#F6D58A" opacity=".24"/><circle cx="21.03" cy="49.3" r="1.4" fill="#F6D58A" opacity=".14"/><circle cx="30" cy="29" r="4" fill="#FFFEF8"/></g>' +
-      '<g class="c-flare"><circle cx="30" cy="29" r="16" fill="url(#c-spark)"/><path d="M30 8 L31.9 27.1 L51 29 L31.9 30.9 L30 50 L28.1 30.9 L9 29 L28.1 27.1 Z" fill="#FFF8E6"/><path class="c-x" d="M30 18 L31.2 27.8 L41 29 L31.2 30.2 L30 40 L28.8 30.2 L19 29 L28.8 27.8 Z" fill="#FFF8E6" opacity=".7"/></g>' +
+      '<g class="c-flare"><circle class="c-x" cx="30" cy="29" r="26" fill="url(#c-spark)" opacity=".5"/><circle cx="30" cy="29" r="14" fill="url(#c-spark)"/></g>' +
       '<circle class="c-sun" cx="30" cy="29" r="2.6" fill="#FFFEF8"/></svg>';
   };
   function starG(x, y, r, last) {
     return '<g class="c-star' + (last ? ' last' : '') + '"><circle class="c-halo" cx="' + x + '" cy="' + y + '" r="' + (r * 4.2) + '" fill="url(#halo)"/>' +
-      (last ? '<path class="c-twinkle" d="M' + x + ' ' + (y - 22) + ' L' + (x + 2) + ' ' + (y - 2) + ' L' + (x + 22) + ' ' + y + ' L' + (x + 2) + ' ' + (y + 2) + ' L' + x + ' ' + (y + 22) + ' L' + (x - 2) + ' ' + (y + 2) + ' L' + (x - 22) + ' ' + y + ' L' + (x - 2) + ' ' + (y - 2) + ' Z" fill="#FFF8E6"/>' : '') +
+      (last ? '<circle class="c-twinkle" cx="' + x + '" cy="' + y + '" r="' + (r * 3.4) + '" fill="url(#c-spark)" opacity=".8"/>' : '') +
       starSvg(x, y, r * 2.7, last ? '#FFF8E6' : '#FFE9B3') + '</g>';
   }
   function celeHtml(kind, n) {
@@ -1521,14 +1427,16 @@
     if (listenOpen) { dropRec(); $('w-text').value = ''; }
     stopListening(true);
     if (text.length > MAX_TEXT) { $('w-text').value = text; fitWrite(); saveDraft(); toast(TOO_LONG); return; }
-    var k = wKind, m, table;
+    var k = wKind, m, table, send = k === 'gratitude' && CM.on;
+    if (send && text.length > CM_MAX) { $('w-text').value = text; fitWrite(); saveDraft(); toast('Too long for everyone. Keep it under ' + CM_MAX + ' letters, or turn sending off.'); return; }
     if (k === 'gratitude') { m = addMoment(text, usedVoice ? 'voice' : 'typed'); table = 'moments'; }
     else { m = addMind(k, text); table = 'mind_entries'; }
     if (!m) { $('w-text').value = text; fitWrite(); saveDraft(); toast(NO_ROOM); return; }
-    if (k === 'gratitude') { paintToday(true); setTimeout(function () { celebrateFor(m); }, 120); }
+    if (k === 'gratitude') { setTimeout(function () { celebrateFor(m); }, 120); }
     $('w-text').value = ''; usedVoice = false; fitWrite();
     saveDraft(); syncWriteGuard();
-    toast(k === 'gratitude' ? 'Saved to gratitude.' : 'Saved as ' + KINDS[k].short + '.', { label: 'Undo', run: function () {
+    if (send) { CM.on = false; paintSend(); sendOne(m, true); }
+    toast(send ? 'Saved, and sent to everyone.' : 'Saved.', { label: 'Undo', run: function () {
       removeEntry(table, m.id);
       toast('Removed.');
       if (!String($('w-text').value || '').trim()) { $('w-text').value = m.text; fitWrite(); saveDraft(); syncWriteGuard(); }
@@ -1707,14 +1615,10 @@
     x.fillStyle = b; x.beginPath(); x.arc(gx, gy, 30 * k, 0, 7); x.fill();
     glintOn(x, gx, gy, 34 * k, '#FFF8E6');
   }
-  // a four-pointed glint, and the app's star, on a canvas
-  function glintOn(x, gx, gy, L, fill) { var w = L * 0.09; x.beginPath(); x.moveTo(gx, gy - L); x.lineTo(gx + w, gy - w); x.lineTo(gx + L, gy); x.lineTo(gx + w, gy + w); x.lineTo(gx, gy + L); x.lineTo(gx - w, gy + w); x.lineTo(gx - L, gy); x.lineTo(gx - w, gy - w); x.closePath(); x.fillStyle = fill; x.fill(); }
-  var STAR_P = window.Path2D ? new Path2D(STAR_D) : null;
-  function starOn(x, sx, sy, R, fill) {
-    x.save(); x.translate(sx, sy); x.scale(R / 12, R / 12); x.fillStyle = fill;
-    if (STAR_P) { x.fill(STAR_P); }
-    x.beginPath(); x.arc(0, 0, 2.9, 0, 7); x.fill(); x.restore();
-  }
+  // a bead of light, and the app's star, on a canvas
+  function glowOn(x, gx, gy, r, stops) { var g = x.createRadialGradient(gx, gy, 0, gx, gy, r); stops.forEach(function (s) { g.addColorStop(s[0], s[1]); }); x.fillStyle = g; x.beginPath(); x.arc(gx, gy, r, 0, 7); x.fill(); }
+  function glintOn(x, gx, gy, L, fill) { glowOn(x, gx, gy, L * 0.72, [[0, fill], [0.2, fill], [0.42, rgba(fill, 0.4)], [1, rgba(fill, 0)]]); }
+  function starOn(x, sx, sy, R, fill) { glowOn(x, sx, sy, R * 0.8, [[0, fill], [0.24, fill], [0.42, rgba(fill, 0.34)], [1, rgba(fill, 0)]]); }
   function drawBlob(ts) {
     if (!listenOpen) { blobRaf = 0; return; }
     if (!blobT0) { blobT0 = ts; }
@@ -1725,34 +1629,37 @@
 
   // Gratitude
   var gOpen = {};
-  var gTL = new Timeline($('g-scroll'), $('g-tl'), $('g-current'), function (key) { gOpen[key] = true; dirty.gratitude = 1; renderGratitude(); }, earlier('gratitude'));
-  // Opening Gratitude: today's stars light one after another above the line, then the comet runs down it
-  function playSky(delay) {
-    var g = $('g-sky').querySelectorAll('.sg'), l = $('g-sky').querySelectorAll('.sl');
-    Array.prototype.forEach.call(g, function (el, i) { popIn(el, delay + (i < 3 ? i * 170 : 420 + i * 60), i === 2 ? 1.8 : 1.5); });
-    Array.prototype.forEach.call(l, function (el, i) { move(el, [{ opacity: 0 }, { opacity: el.getAttribute('opacity') }], { duration: 420, delay: delay + 120 + i * 170, easing: 'ease' }); });
-    rise($('g-say'), delay + 260, 14); rise($('g-current'), delay + 380, 8);
+  var gTL = new Timeline($('g-scroll'), $('g-tl'), null, function (key) { gOpen[key] = true; dirty.gratitude = 1; renderGratitude(); }, earlier('gratitude'));
+  // Two sides (version 33): Mine, and Everyone (the community, below). Nothing sits above your list.
+  var gTab = 'mine';
+  function paintGTab() {
+    Array.prototype.forEach.call($('g-tabs').querySelectorAll('[data-gtab]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-gtab') === gTab)); });
+    slideLine($('g-tabs'), $('g-uline'));
+    $('g-scroll').hidden = gTab !== 'mine'; $('g-feed').hidden = gTab !== 'all'; $('g-search').hidden = gTab !== 'mine';
   }
+  $('g-tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-gtab]');
+    if (!b || b.getAttribute('data-gtab') === gTab) { return; }
+    gTab = b.getAttribute('data-gtab');
+    dirty.gratitude = 0; renderGratitude(); feedWatch();
+  });
   function renderGratitude() {
-    var groups = groupByDay(live(DB.moments)), today = gratitudesOn(todayKey());
-    $('g-sky').innerHTML = skySvg(today, 200);
-    $('g-say').textContent = !groups.length ? 'Your sky is empty.' : !today ? 'Nothing yet today.' : today === 3 ? 'Three for today.' : capital(words(today)) + ' so far today.';
+    paintGTab();
+    if (gTab === 'all') { renderFeed(); return; }
+    var groups = groupByDay(live(DB.moments));
     if (!groups.length) {
-      gTL.render('<div class="empty" style="padding-top:8px"><button type="button" class="pill-btn" data-go="write">Write your first one</button></div>');
-      $('g-current').textContent = 'Your gratitude shows up here, one star at a time.';
+      gTL.render('<div class="empty"><p>Your gratitudes will gather here.</p><button type="button" class="pill-btn" data-go="write">Write your first one</button></div>');
       return;
     }
     var html = '';
     groups.slice(0, daysShown.gratitude).forEach(function (g) {
-      var info = dayInfo(g.date, g.items.length, 'moment');
-      html += '<div class="tl-day" data-node data-day="' + g.key + '" data-label="' + esc(info.label) + '"><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
+      var info = dayInfo(g.date);
+      html += '<div class="tl-day" data-node data-day="' + g.key + '"><span class="tl-medal">' + info.num + '</span><h2>' + esc(info.title) + '</h2></div>';
       var show = gOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         html += '<div class="tl-item" data-node data-t="moments" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit or share" style="--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
-      if (show.length < g.items.length) {
-        html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
-      }
+      if (show.length < g.items.length) { html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more</button>'; }
     });
     gTL.render(html + earlierHtml(groups, 'gratitude'));
   }
@@ -1760,93 +1667,49 @@
   // Master your Mind
   var mFilter = 'all', mOpen = {};
   var mTL = new Timeline($('m-scroll'), $('m-tl'), null, function (key) { mOpen[key] = true; dirty.mind = 1; renderMind(); }, earlier('mind'));
-  // Every kind is a star (version 30) in a row that scrolls sideways, so it can hold as many kinds as there are. A star
-  // grows with how often its kind came up in the last seven days. The words under the row say what the week held.
   function weekOf(kind) {
     var since = todayStart(); since.setDate(since.getDate() - 6);
     return live(DB.mind).filter(function (m) { return dayOf(new Date(m.at)) >= since && (!kind || m.kind === kind); });
   }
+  // Plain filters in one row that scrolls sideways, so it can hold as many kinds as there are (version 33; they were stars)
   function renderChips() {
-    var kinds = ['all'].concat(KIND_ORDER, live(DB.mind).some(function (m) { return m.kind === 'angry'; }) ? ['angry'] : []), n = {};
-    weekOf().forEach(function (m) { n[m.kind] = (n[m.kind] || 0) + 1; });
-    var x = $('m-chips').scrollLeft;
-    $('m-chips').classList.toggle('picked', mFilter !== 'all');
-    $('m-chips').innerHTML = kinds.map(function (k) {
-      var c = k === 'all' ? 0 : n[k] || 0, name = k === 'all' ? 'All' : k === 'others' ? 'Others' : KINDS[k].label;
-      return '<button type="button" class="kst' + (k !== 'all' && !c ? ' none' : '') + '" style="--c:' + (k === 'all' ? '#F6D58A' : KINDS[k].color) + ';--k:' + (k === 'all' ? 0.74 : [0.52, 0.64, 0.74, 0.84, 0.92, 1][Math.min(5, c)]) + '" data-kind="' + k + '" aria-pressed="' + (mFilter === k) + '"' + (k === 'all' ? '' : ' aria-label="' + esc(KINDS[k].label) + ', ' + (c ? times(c) : 'not') + ' this week"') + '><span class="kst-star" aria-hidden="true"></span><span>' + esc(name) + '</span></button>';
+    var kinds = ['all'].concat(KIND_ORDER, live(DB.mind).some(function (m) { return m.kind === 'angry'; }) ? ['angry'] : []), row = $('m-chips'), x = row.scrollLeft;
+    row.innerHTML = kinds.map(function (k) {
+      return '<button type="button" class="fchip" data-kind="' + k + '" aria-pressed="' + (mFilter === k) + '"' + (k === 'all' ? '' : ' style="--c:' + KINDS[k].color + '"') + '><span>' + (k === 'all' ? '' : '<i aria-hidden="true"></i>') + (k === 'all' ? 'All' : k === 'others' ? 'Others' : esc(KINDS[k].label)) + '</span></button>';
     }).join('');
-    $('m-chips').scrollLeft = x;
-    placeGlow(false);
+    row.scrollLeft = x;
   }
-  // the glow behind the picked star glides to it as the row brings it towards the middle
-  function placeGlow(smooth) {
-    var row = $('m-chips'), g = $('m-glow'), b = row.querySelector('[data-kind="' + mFilter + '"]');
+  function showChip(smooth) {
+    var row = $('m-chips'), b = row.querySelector('[data-kind="' + mFilter + '"]');
     if (!b || !row.clientWidth) { return; }
-    var to = Math.max(0, Math.min(row.scrollWidth - row.clientWidth, b.offsetLeft + b.offsetWidth / 2 - row.clientWidth / 2));
-    if (smooth && !reduceMotion && row.scrollTo) { row.scrollTo({ left: to, behavior: 'smooth' }); } else { to = row.scrollLeft; }
-    var top = mFilter === 'all' ? topKinds()[0] : mFilter;
-    g.style.setProperty('--c', top && KINDS[top] ? KINDS[top].color : '#F6D58A');
-    g.style.transform = 'translate(' + Math.round(mFilter === 'all' ? row.clientWidth / 2 : b.offsetLeft + b.offsetWidth / 2 - to) + 'px,' + Math.round(row.offsetTop + 36) + 'px)';
+    var to = b.offsetLeft + b.offsetWidth / 2 - row.clientWidth / 2;
+    if (smooth && !reduceMotion && row.scrollTo) { row.scrollTo({ left: to, behavior: 'smooth' }); } else { row.scrollLeft = to; }
   }
   function topKinds() {
     var n = {}, best = 0;
     weekOf().forEach(function (m) { if (m.kind !== 'others') { n[m.kind] = (n[m.kind] || 0) + 1; best = Math.max(best, n[m.kind]); } });
     return HARD.filter(function (k) { return best && n[k] === best; });
   }
+  // what the week held, in one line
   function mindWords() {
-    var all = live(DB.mind), wk = weekOf(mFilter === 'all' ? '' : mFilter), say, sub;
-    if (!all.length) { return ['Nothing here yet.', '']; }
-    if (mFilter === 'all') {
-      var top = topKinds(), n = top.length ? weekOf(top[0]).length : 0, kind = weekOf('others').length;
-      if (!wk.length) { return ['A quiet week.', 'Nothing logged in the last seven days.']; }
-      if (!top.length) { return ['All kindness.', capital(times(kind)) + ' in the last seven days.']; }
-      say = top.length > 2 ? 'A bit of everything.' : capital(listOf(top.map(function (k) { return KINDS[k].short; }))) + ' came up most.';
-      return [say, capital(times(n)) + (top.length > 1 ? ' each' : '') + ' in the last seven days.'];
-    }
-    var K = KINDS[mFilter], seen = {}, days = [];
-    wk.sort(function (a, b) { return ms(b.at) - ms(a.at); }).forEach(function (m) { var i = dayInfo(dayOf(new Date(m.at)), 1, 'x').title; if (!seen[i]) { seen[i] = 1; days.push(days.length && (i === 'Today' || i === 'Yesterday') ? i.toLowerCase() : i); } });
-    if (wk.length) { return [K.label + ', ' + times(wk.length) + '.', listOf(days) + '.']; }
-    var last = all.filter(function (m) { return m.kind === mFilter; }).sort(function (a, b) { return ms(b.at) - ms(a.at); })[0];
-    if (!last) { return [mFilter === 'others' ? 'No one yet.' : 'No ' + K.short + ' logged.', '']; }
-    var d = new Date(last.at);
-    return [mFilter === 'others' ? 'No one this week.' : 'No ' + K.short + ' this week.', 'Last on ' + MONTHS[d.getMonth()] + ' ' + d.getDate() + '.'];
+    if (!live(DB.mind).length) { return ''; }
+    if (mFilter !== 'all') { var n = weekOf(mFilter).length, K = KINDS[mFilter]; return n ? K.label + ', ' + times(n) + ' this week.' : mFilter === 'others' ? 'No one this week.' : 'No ' + K.short + ' this week.'; }
+    if (!weekOf().length) { return 'A quiet week.'; }
+    var top = topKinds();
+    return !top.length ? 'All kindness this week.' : top.length > 2 ? 'A bit of everything this week.' : capital(listOf(top.map(function (k) { return KINDS[k].short; }))) + ' came up most this week.';
   }
-  // Tapping a kind (version 26): its colour washes out from the star across the screen, the line takes its
-  // colour, and its entries rise in along the line behind a comet of light. Tapping it again goes back to all of them.
   $('m-chips').addEventListener('click', function (e) {
     var b = e.target.closest('[data-kind]');
     if (!b) { return; }
     var k = b.getAttribute('data-kind');
-    if (k === mFilter) { if (k === 'all') { return; } k = 'all'; }
-    var r = b.getBoundingClientRect();
-    mFilter = k;
+    if (k === mFilter && k === 'all') { return; }
+    mFilter = k === mFilter ? 'all' : k;
     renderMind();
-    $('m-scroll').scrollTop = 0;
-    mTL.update();
-    placeGlow(true);
-    flashKind(r, k);
-    rise($('m-say'), 120, 12); rise($('m-sub'), 220, 8);
-    mTL.intro(240);
+    $('m-scroll').scrollTop = 0; mTL.update(); showChip(true);
+    move($('m-tl'), [{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease' });
   });
-  // Opening Master your Mind: the stars come out one after another, then the words
-  function playKinds(delay) {
-    Array.prototype.forEach.call($('m-chips').querySelectorAll('.kst'), function (b, i) {
-      var st = b.querySelector('.kst-star'), k = b.style.getPropertyValue('--k') || 1;
-      move(st, [{ opacity: 0, transform: 'scale(0) rotate(-60deg)' }, { opacity: 1, transform: 'scale(' + (k * 1.4).toFixed(2) + ') rotate(0deg)', offset: 0.5 }, { opacity: 1, transform: 'scale(' + k + ')' }], { duration: 560, delay: delay + i * 65 });
-      move(b.lastChild, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: delay + i * 65 + 160 });
-    });
-    rise($('m-say'), delay + 260, 14); rise($('m-sub'), delay + 380, 8);
-  }
-  function flashKind(r, k) {
-    var w = $('m-wash'), page = $('page-mind'), c = KINDS[k] ? KINDS[k].color : '#F6D58A';
-    if (!canMove(w)) { return; }
-    var pr = page.getBoundingClientRect();
-    w.style.left = (r.left - pr.left + r.width / 2 - 60).toFixed(0) + 'px'; w.style.top = (r.top - pr.top + r.height / 2 - 60).toFixed(0) + 'px';
-    w.style.background = 'radial-gradient(circle, ' + c + '5C 0%, ' + c + '26 40%, transparent 70%)';
-    w.getAnimations().forEach(function (a) { a.cancel(); });
-    move(w, [{ opacity: 0, transform: 'scale(.2)' }, { opacity: 1, transform: 'scale(3)', offset: 0.3 }, { opacity: 0, transform: 'scale(9)' }], { duration: 1100, fill: 'none' });
-    move($('m-chips').querySelector('[data-kind="' + k + '"] .kst-star'), [{ transform: 'scale(.4) rotate(-90deg)' }, { transform: 'scale(1.5) rotate(0deg)', offset: 0.45 }, { transform: 'scale(1)' }], { duration: 620, fill: 'none' });
-  }
+  // from Patterns: straight to one kind
+  function openKind(k) { if (k === 'gratitude') { gTab = 'mine'; go('gratitude'); return; } mFilter = k; go('mind'); $('m-scroll').scrollTop = 0; showChip(false); }
   // the line and its light take the category's colour (gold for All)
   function tintMindLine() {
     var tl = $('m-tl'), c = mFilter !== 'all' && KINDS[mFilter] ? KINDS[mFilter].color : '';
@@ -1857,27 +1720,26 @@
   function renderMind() {
     renderChips();
     tintMindLine();
-    var said = mindWords();
-    $('m-say').textContent = said[0]; $('m-sub').textContent = said[1];
+    $('m-say').textContent = mindWords();
 
     var list = live(DB.mind).filter(function (m) { return mFilter === 'all' || m.kind === mFilter; });
     var groups = groupByDay(list);
     if (!groups.length) {
-      var msg = mFilter === 'all' ? 'When something pulls you off course, or you do something kind for someone, log it here.' : 'When it comes up, write it down and it lands here.';
-      mTL.render('<div class="empty"><p>' + esc(msg) + '</p><button type="button" class="pill-btn"' + (mFilter === 'all' ? '' : ' style="--b:' + KINDS[mFilter].color + '"') + ' data-add="1">Add a moment</button></div>');
+      var msg = mFilter === 'all' ? 'When something pulls you off course, write it down.' : 'When it comes up, write it down.';
+      mTL.render('<div class="empty"><p>' + esc(msg) + '</p><button type="button" class="pill-btn" data-add="1">Add one</button></div>');
       return;
     }
     var html = '';
     groups.slice(0, daysShown.mind).forEach(function (g) {
-      var info = dayInfo(g.date, g.items.length, 'moment');
-      html += '<div class="tl-day" data-node data-day="' + g.key + '" data-label=""><span class="tl-medal">' + info.num + '</span><div><h2>' + esc(info.title) + '</h2><p>' + esc(info.sub) + '</p></div></div>';
+      var info = dayInfo(g.date);
+      html += '<div class="tl-day" data-node data-day="' + g.key + '"><span class="tl-medal">' + info.num + '</span><h2>' + esc(info.title) + '</h2></div>';
       var show = mOpen[g.key] ? g.items : g.items.slice(0, SHOW);
       show.forEach(function (m, j) {
         var k = KINDS[m.kind] || KINDS.others;
         html += '<div class="tl-item" data-node data-t="mind_entries" data-id="' + esc(m.id) + '" tabindex="0" aria-roledescription="moment. Hold to edit or share" style="--c:' + k.color + ';--x:' + zigX(j, m.id) + 'px"><span class="tl-dot"></span><div class="tl-body"><span class="tl-meta">' + (mFilter === 'all' ? '<b>' + esc(k.label) + '</b>, ' : '') + esc(timeLabel(new Date(m.at))) + '</span><p>' + esc(m.text) + '</p></div></div>';
       });
       if (show.length < g.items.length) {
-        html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more from ' + esc(info.title) + '</button>';
+        html += '<button type="button" class="tl-more" data-more="' + g.key + '">Show ' + (g.items.length - show.length) + ' more</button>';
       }
     });
     mTL.render(html + earlierHtml(groups, 'mind'));
@@ -1891,7 +1753,7 @@
     });
     $('mind-kinds').innerHTML = html;
     $('mind-text').placeholder = KINDS[mindKind].ask;
-    $('sheet-mind').style.setProperty('--c', KINDS[mindKind].color); $('mind-save').style.setProperty('--b', KINDS[mindKind].color);
+    $('sheet-mind').style.setProperty('--c', KINDS[mindKind].color);
   }
   function openMindSheet() {
     mindKind = mFilter !== 'all' ? mFilter : 'others';
@@ -2053,7 +1915,7 @@
     editAt = new Date(m.at);
     Array.prototype.forEach.call(document.querySelectorAll('#edit-when .when-chip'), function (c) { c.classList.remove('changed'); });
     paintEditWhen();
-    $('edit-kind').hidden = isMind;
+    $('edit-kind').hidden = isMind; paintEditSend(m, isMind);
     $('edit-kinds').hidden = !isMind;
     $('edit-text').value = m.text;
     if (isMind) { buildMw(KIND_ORDER.indexOf(editKind) < 0 && KINDS[editKind] ? KIND_ORDER.concat([editKind]) : KIND_ORDER); }
@@ -2095,12 +1957,13 @@
     if (whenChanged) { var nd = new Date(editAt.getTime()); nd.setSeconds(old.getSeconds(), old.getMilliseconds()); m.at = nd.toISOString(); }
     if (!touch(m)) { Object.keys(snap).forEach(function (k) { m[k] = snap[k]; }); editing = was; toast(NO_ROOM); return; }
     if (whenChanged) { freshenDay(snap.at); persist(); reachDay(editAt); }
+    if (table === 'moments') { tendSent(); }
     var tl = activeTL(), before = tlSnap(tl);
     closeSheet('sheet-edit');
     renderCurrent();
     var moved = whenChanged && keyOf(editAt) !== keyOf(old);
     if (moved) { landMoved(tl, before, m.id, editAt < old); } else { tlFlip(tl, before); }
-    toast(moved ? 'Moved to ' + shortDate(dayOf(editAt)) + '.' : 'Changes saved.', { label: 'Undo', run: function () { restoreEntry(table, snap); toast('Changed back.'); renderCurrent(); } });
+    toast(moved ? 'Moved to ' + shortDate(dayOf(editAt)) + '.' : 'Changes saved.', { label: 'Undo', run: function () { restoreEntry(table, snap); tendSent(); toast('Changed back.'); renderCurrent(); } });
   });
   // Closing the bubble with changed words (a tap outside, or back) used to drop them without a word
   function keepEdit() {
@@ -2930,9 +2793,8 @@
     if (document.visibilityState === 'visible' && med.running && !med.lock) { keepAwake(); }
   });
 
-  // Patterns (versions 30 and 32). On top, the last seven days as moons (each lit by that day's share of light: gratitude, thinking
-  // of others, and the hard moments you sat with) and the days won; then the figures; then what came up, a star for every kind
-  // and day, bigger the more there were, with the week's total beside each row.
+  // Patterns (version 33). The last seven days as moons and the days won; three plain figures; then this week's totals, one line
+  // per kind. Tapping a line goes to those moments.
   try { localStorage.removeItem('still2-pattern-view'); } catch (e) {}
   function weekDays() {
     var out = [], t = todayStart();
@@ -2947,78 +2809,26 @@
     }).join('') + '</div>';
   }
   function renderPatterns() {
-    if (barsIO) { barsIO.disconnect(); barsIO = null; }
     var W = weekDays(), P = practiceStats(), html;
-    var any = function (c) { return lightOf(c) + c.past; }, logged = W.filter(function (d) { return any(d.c); }), won = logged.filter(function (d) { return wonDay(d.c); }), lost = logged.filter(function (d) { return lightOf(d.c) < d.c.past; }), even = logged.length - won.length - lost.length;
+    var any = function (c) { return lightOf(c) + c.past; }, logged = W.filter(function (d) { return any(d.c); }), won = logged.filter(function (d) { return wonDay(d.c); });
     var name = function (d) { return d.today ? 'Today' : WEEKDAYS[d.date.getDay()]; };
     var say = !logged.length ? 'Nothing logged yet.' : !won.length ? 'No days won yet.' : capital(words(won.length)) + (won.length === 1 ? ' day won.' : ' days won.');
-    var sub = !logged.length ? 'Write a few moments and this week fills in.' : won.length === logged.length ? (won.length === 7 ? 'The whole week went to the future.' : 'Every day you wrote on this week went to the future.') :
-      lost.length && lost.length < 3 ? listOf(lost.map(name)) + ' went to the past' + (won.length ? '. The rest of the week went to the future.' : '.') :
-      even && !lost.length ? 'The other ' + (even === 1 ? 'day was' : words(even) + ' were') + ' even.' : 'A day is won when it holds more light than past.';
     html = weekRow(W, function (d) { return any(d.c) ? [lightOf(d.c), d.c.past] : null; }, 36, 'The last seven days: ' + W.map(function (d) { return name(d) + (any(d.c) ? ' ' + lightOf(d.c) + ' to ' + d.c.past : ' nothing logged'); }).join('; ')) +
-      '<p class="say">' + esc(say) + '</p><p class="say-sub">' + esc(sub) + '</p>';
+      '<p class="say">' + esc(say) + '</p>';
     var fig = function (n, t) { return '<div class="pp-fig"><b>' + n + '</b><span>' + esc(t) + '</span></div>'; }, hrs = P.minutes >= 120, sat = hrs ? Math.floor(P.minutes / 60) : P.minutes;
-    html += '<div class="pp-figs">' + fig(P.streak, (P.streak === 1 ? 'day in a row' : 'days in a row') + (P.streak && P.streak >= P.best ? ', your longest yet' : P.best ? '. Your longest is ' + P.best : '')) +
-      fig(P.won, (P.won === 1 ? 'day won' : 'days won') + (P.logged ? ', of the ' + P.logged + ' you’ve logged' : '')) +
-      (P.turned ? fig(P.turned, 'hard ' + (P.turned === 1 ? 'moment' : 'moments') + ' turned to light') : '') +
-      (P.minutes ? fig(sat, (hrs ? 'hours' : sat === 1 ? 'minute' : 'minutes') + ' of stillness') : '') + '</div>';
-    html += '<h2 class="pp-h">What came up this week</h2><div id="p-week" style="align-self:stretch"></div>';
+    html += '<div class="pp-figs">' + (P.streak && P.streak === P.best ? fig(P.streak, 'day streak, your longest') : fig(P.streak, 'day streak') + fig(P.best, 'longest')) + (P.minutes ? fig(sat, hrs ? 'hours sat' : sat === 1 ? 'minute sat' : 'minutes sat') : '') + '</div>';
+    var kinds = ['gratitude'].concat(MIND_KINDS).map(function (k) { return { k: k, n: W.reduce(function (n, d) { return n + (d.c[k] || 0); }, 0) }; }).filter(function (r) { return r.n; }).sort(function (x, y) { return y.n - x.n; });
+    var max = kinds.length ? kinds[0].n : 1;
+    if (kinds.length) {
+      html += '<h2 class="pp-h">This week</h2><div class="pp-kinds">' + kinds.map(function (r) {
+        return '<button type="button" class="pp-row" data-kind="' + r.k + '" style="--c:' + KINDS[r.k].color + ';--w:' + (r.n / max * 100).toFixed(1) + '%" aria-label="' + esc(KINDS[r.k].label) + ', ' + times(r.n) + ' this week. See them."><span>' + esc(KINDS[r.k].label) + '</span><b>' + r.n + '</b><span class="msr" aria-hidden="true">' + iconSvg('chevron_right') + '</span><i aria-hidden="true"></i></button>';
+      }).join('') + '</div>';
+    }
     $('p-body').innerHTML = html;
-    paintWeek(patAnim);
-    if (patAnim) { patAnim = false; playPatterns(patDelay); }
+    if (patAnim) { patAnim = false; playWeekMoons($('p-body').querySelector('.lw'), patDelay); }
   }
-  function weekTotals() {
-    var W = weekDays(), kinds = ['gratitude'].concat(KIND_ORDER);
-    if (W.some(function (d) { return d.c.angry; })) { kinds.push('angry'); }
-    return kinds.map(function (k) { return { k: k, name: k === 'others' ? 'Others' : KINDS[k].label, c: KINDS[k].color, days: W.map(function (d) { return d.c[k] || 0; }), n: W.reduce(function (n, d) { return n + (d.c[k] || 0); }, 0) }; });
-  }
-  // wait: true when it should start dark and fill in once you can see it
-  function paintWeek(wait) {
-    var box = $('p-week'), rows = weekTotals(), W = weekDays(), html;
-    if (!box) { return; }
-    wait = wait && canMove(box) && 'IntersectionObserver' in window;
-    html = '<div class="pg" role="img" aria-label="' + esc(rows.map(function (r) { return r.name + ' ' + (r.n ? times(r.n) : 'not at all'); }).join('; ')) + '"><span></span>' + W.map(function (d) { return '<span class="pg-d' + (d.today ? ' today' : '') + '">' + WEEKDAYS[d.date.getDay()].charAt(0) + '</span>'; }).join('') + '<span></span>';
-    rows.forEach(function (r) {
-      html += '<span>' + esc(r.name) + '</span>' + r.days.map(function (n) { return '<span class="pg-c' + (n ? ' on' : '') + '"' + (n ? ' style="--c:' + r.c + ';--k:' + [0.6, 0.72, 0.84, 0.94, 1.04][Math.min(5, n) - 1] + '"><i></i>' : '>') + '</span>'; }).join('') + '<span class="pg-t" data-to="' + r.n + '">' + (wait ? 0 : r.n) + '</span>';
-    });
-    box.innerHTML = html + '</div>';
-    if (!wait) { return; }
-    Array.prototype.forEach.call(box.querySelectorAll('.pg-c i'), function (i) { i.style.opacity = 0; });
-    if (barsIO) { barsIO.disconnect(); }
-    barsIO = new IntersectionObserver(function (es) {
-      if (!es.some(function (x) { return x.isIntersecting; })) { return; }
-      barsIO.disconnect(); barsIO = null;
-      playPatWeek(Math.max(0, (box._at || 0) - performance.now()));
-    }, { threshold: 0.35 });
-    barsIO.observe(box.firstChild);
-  }
-  // the week lights up a column at a time, like dusk moving across the sky; each row's count ticks up with it
-  function playPatWeek(delay) {
-    var box = $('p-week');
-    Array.prototype.forEach.call(box.querySelectorAll('.pg-c'), function (c, i) {
-      var star = c.querySelector('i');
-      if (!star) { return; }
-      var k = getComputedStyle(c).getPropertyValue('--k').trim() || '1', day = i % 7, row = Math.floor(i / 7);
-      star.style.opacity = '';
-      move(star, [{ opacity: 0, transform: 'scale(0) rotate(-80deg)' }, { opacity: 1, transform: 'scale(' + (k * 1.7).toFixed(2) + ') rotate(0deg)', offset: 0.42 }, { opacity: 1, transform: 'scale(' + k + ')' }], { duration: 640, delay: delay + day * 150 + row * 38 });
-    });
-    Array.prototype.forEach.call(box.querySelectorAll('.pg-t'), function (n, i) { var to = +n.getAttribute('data-to'); if (to) { countUp(n, to, delay + i * 38, 1150); } else { n.textContent = '0'; } });
-  }
-  // Opening Patterns (versions 26 and 30): the week's moons rise one by one and wane to their phase, the words follow, the
-  // three figures count up, then the week below lights up once you can see it.
-  var patAnim = false, patDelay = 0, barsIO = null;
-  function playPatterns(delay) {
-    var body = $('p-body');
-    if (!canMove(body)) { return; }
-    playWeekMoons(body.querySelector('.lw'), delay);
-    rise(body.querySelector('.say'), delay + 620, 16); rise(body.querySelector('.say-sub'), delay + 740, 10);
-    Array.prototype.forEach.call(body.querySelectorAll('.pp-fig'), function (d, i) {
-      rise(d, delay + 860 + i * 130, 18);
-      var b = d.querySelector('b'); countUp(b, parseInt(b.textContent, 10), delay + 860 + i * 130, 800);
-    });
-    var rest = Array.prototype.slice.call(body.children, 4);
-    rest.forEach(function (el, i) { rise(el, delay + 1260 + i * 80, 14); el._at = performance.now() + delay + 1260 + i * 80 + 120; });
-  }
+  $('p-body').addEventListener('click', function (e) { var b = e.target.closest('.pp-row'); if (b) { openKind(b.getAttribute('data-kind')); } });
+  var patAnim = false, patDelay = 0;
   // a row of small moons: each comes up full, then the shadow slides in to the day's phase
   function playWeekMoons(row, delay) {
     if (!row || !canMove(row)) { return; }
@@ -3036,7 +2846,7 @@
     var days = allCounts(), keys = Object.keys(days), won = 0, turned = 0;
     keys.forEach(function (k) { if (wonDay(days[k])) { won++; } turned += days[k].turned; });
     var st = streakInfo(), sat = satTotal();
-    return { logged: keys.length, won: won, turned: turned, minutes: sat.minutes, streak: st.count, best: Math.max(st.count, bestStreak(st.has)) };
+    return { won: won, turned: turned, minutes: sat.minutes, streak: st.count, best: Math.max(st.count, bestStreak(st.has)) };
   }
   // The longest streak (version 31): the streak as it would have read at the end of every day you wrote on, and the biggest
   // of those. The old forward count could spend a rest day differently from the streak, so "your longest" could shrink.
@@ -3203,11 +3013,10 @@
     var full = L <= 1 ? 1 : 1 - Math.pow(1 - 1 / L, 0.25), T = HOLD + MOVE;
     // the moon comes forward a little as it fills and settles back as it wanes; the words arrive while it turns
     move(mx, [{ transform: 'scale(.94)' }, { transform: 'scale(.94)', offset: HOLD / T }, { transform: 'scale(1.06)', offset: (HOLD + full * MOVE) / T }, { transform: 'scale(1)' }], { duration: T, delay: D, easing: 'cubic-bezier(.25, .1, .25, 1)' });
-    risePick(D + 520);
+    risePick(D + 300);
   }
-  function risePick(at) {
-    Array.prototype.forEach.call($('rv-body').querySelectorAll('.moonbal .say, .moonbal .say-sub, .tn-card, .tn-acts > *'), function (el, i) { rise(el, at + i * 90, i ? 8 : 12); });
-  }
+  // the words and buttons come in together, once
+  function risePick(at) { Array.prototype.forEach.call($('rv-body').querySelectorAll('.moonbal .say, .tn-card, .tn-acts'), function (el) { rise(el, at, 8); }); }
   function nightName(day) {
     var diff = Math.round((todayStart() - startOfDay(day)) / 86400000);
     return (diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : WEEKDAYS[day.getDay()]) + ', ' + MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
@@ -3216,23 +3025,21 @@
     var diff = Math.round((reviewDay() - startOfDay(day)) / 86400000);
     return diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff < 7 ? WEEKDAYS[day.getDay()] : MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
   }
-  function closedAt(r) { var d = new Date(r.at || r.updated_at); try { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); } catch (e) { return pad(d.getHours()) + ':' + pad(d.getMinutes()); } }
   // Tabs glide (version 26): one star rolls along the line to the tab you pick (transform only), and the page slides in from
   // the side you went: Log from the right, Tonight from the left. Back between them glides too.
-  var ulTab = null, rvShownTab = null;
-  function paintTabs() {
-    var on = null;
-    Array.prototype.forEach.call($('rv-tabs').querySelectorAll('[data-tab]'), function (b) {
-      var is = b.getAttribute('data-tab') === RV.tab;
-      b.setAttribute('aria-pressed', String(is));
-      if (is) { on = b; }
-    });
-    var u = $('rv-uline');
+  var rvShownTab = null;
+  // the short line under a tab glides to the picked one
+  function slideLine(tabs, u) {
+    var on = tabs.querySelector('[aria-pressed="true"]');
     if (!on || !on.offsetWidth) { return; }
-    var tr = 'translateX(' + (on.offsetLeft + on.offsetWidth / 2 - 12) + 'px) rotate(' + (RV.tab === 'log' ? 180 : 0) + 'deg)';
-    if (ulTab === RV.tab || ulTab === null) { u.style.transition = 'none'; u.style.transform = tr; void u.offsetWidth; u.style.transition = ''; }
-    else { u.style.transform = tr; }
-    ulTab = RV.tab;
+    var tr = 'translateX(' + (on.offsetLeft + on.offsetWidth / 2 - 14) + 'px)', first = !u.style.transform;
+    if (first) { u.style.transition = 'none'; }
+    u.style.transform = tr;
+    if (first) { void u.offsetWidth; u.style.transition = ''; }
+  }
+  function paintTabs() {
+    Array.prototype.forEach.call($('rv-tabs').querySelectorAll('[data-tab]'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-tab') === RV.tab)); });
+    slideLine($('rv-tabs'), $('rv-uline'));
   }
   // Tonight's moments still waiting, in the order they are offered: hard kinds first, the kind that came up most first, and
   // inside a kind the newest first. A moment you have already answered for isn't offered again.
@@ -3247,13 +3054,7 @@
     });
   }
   function rvEntry() { var id = RV.id; return dayEntries(RV.day || reviewDay()).filter(function (e) { return e.id === id; })[0] || null; }
-  function pickParts(e, list, c, rev) {
-    var K = KINDS[e.kind], n = c[e.kind], left = list.filter(function (x) { return x.kind === e.kind; }).length;
-    var say = K.label + ' came up ' + times(n) + ' today.';
-    var sub = rev ? stop('Closed at ' + closedAt(rev)) + ' You can still sit with ' + (n === 1 ? 'it.' : 'one.') :
-      n === 1 ? 'Want to sit with it?' : left === n ? 'Want to sit with one of them?' : left === 1 ? 'Want to sit with the other one?' : 'Want to sit with another?';
-    return { say: say, sub: sub, card: '<span class="rv-kind"><i aria-hidden="true"></i>' + esc(K.label) + ', ' + esc(timeLabel(new Date(e.at))) + '</span><span class="tn-text">' + esc(e.text) + '</span>' };
-  }
+  function cardHtml(e) { return '<span class="tn-kind">' + esc(KINDS[e.kind].label) + '</span><span class="tn-text">' + esc(e.text) + '</span>'; }
   function renderReview() {
     if (RV.step !== 'pick' && (!RV.day || dayKey(RV.day) !== dayKey(reviewDay()))) { RV.step = 'pick'; RV.id = null; RV.drafts = {}; }
     if (RV.step === 'pick') { RV.day = reviewDay(); }
@@ -3264,37 +3065,34 @@
     dropFold();
     $('rv-tabs').hidden = RV.step === 'step' || RV.step === 'turned';
     $('rv-body').classList.toggle('log', RV.tab === 'log');
-    if (RV.tab === 'log') { $('rv-spill').style.setProperty('--sp', '#F6D58A'); renderLog(); return; }
+    if (RV.tab === 'log') { renderLog(); return; }
     var day = RV.day, body = $('rv-body'), rev = reviewFor(dayKey(day)), c = dayCounts(day), e = rvEntry();
-    $('rv-spill').style.setProperty('--sp', RV.step === 'step' && e ? KINDS[e.kind].color : '#F6D58A');
     if (RV.step === 'pick') {
       var list = tonightList(day), any = lightOf(c) + c.past, q = litOf(c);
       if (!list.some(function (x) { return x.id === RV.id; })) { RV.id = list.length ? list[0].id : null; }
       e = rvEntry();
-      var P = e && pickParts(e, list, c, rev), moon = '<div class="moonbal" data-q="' + q.toFixed(4) + '">' + moonHtml(q, 116) + '<span class="sr-only">' + esc(moonWords(c) + ' ' + balLine(c)) + '</span></div>';
+      var top = '<div class="tn"><div class="moonbal" data-q="' + q.toFixed(4) + '">' + moonHtml(q, 116) + '<span class="sr-only">' + esc(moonWords(c) + (any ? ' ' + balLine(c) : '')) + '</span>';
       if (!any) {
-        body.innerHTML = '<div class="tn"><div class="moonbal" data-q="0">' + moonHtml(0, 116) + '<p class="say">A new moon so far.</p><p class="say-sub">As you write through the day, it all gathers here for tonight.</p></div><div class="tn-acts"><button type="button" class="pill-btn" data-go="write">Write something</button></div></div>';
+        body.innerHTML = top + '<p class="say">Nothing yet today.</p></div><div class="tn-acts"><button type="button" class="pill-btn" data-go="write">Write something</button></div></div>';
       } else if (!e) {
-        body.innerHTML = '<div class="tn"><div class="moonbal" data-q="' + q.toFixed(4) + '">' + moonHtml(q, 116) + '<p class="say">' + moonWords(c) + '</p><p class="say-sub">' + esc(rev ? balLine(c) + ' ' + stop('Closed at ' + closedAt(rev)) : 'You’ve sat with everything from today.') + '</p></div>' +
-          '<div class="tn-acts">' + (rev ? '<button type="button" class="text-btn" id="rv-tolog">See the log</button>' : '<button type="button" class="pill-btn" id="rv-close">Close the day</button>') + '</div></div>';
+        body.innerHTML = top + '<p class="say">' + (rev ? 'Day closed.' : 'You’ve sat with all of today.') + '</p></div><div class="tn-acts">' + (rev ? '' : '<button type="button" class="pill-btn" id="rv-close">Close the day</button>') + '</div></div>';
       } else {
-        body.innerHTML = '<div class="tn" style="--c:' + KINDS[e.kind].color + '">' + moon.replace('</div>', '') + '<p class="say">' + esc(P.say) + '</p><p class="say-sub">' + esc(P.sub) + '</p></div>' +
-          '<button type="button" class="tn-card" id="rv-card">' + P.card + '</button>' +
-          '<div class="tn-acts"><button type="button" class="pill-btn rv-next" id="rv-sit">Sit with this one</button>' +
-          (list.length > 1 ? '<button type="button" class="text-btn" id="rv-another">Show me another</button>' : '') +
-          (rev ? '' : '<button type="button" class="text-btn" id="rv-close">Just close the day</button>') + '</div></div>';
+        body.innerHTML = top + '</div><button type="button" class="tn-card" id="rv-card">' + cardHtml(e) + '</button>' +
+          '<div class="tn-acts"><button type="button" class="pill-btn" id="rv-sit">Sit with it</button><div class="tn-more">' +
+          (list.length > 1 ? '<button type="button" class="text-btn" id="rv-another">Another</button>' : '') +
+          (rev ? '' : '<button type="button" class="text-btn" id="rv-close">Close the day</button>') + '</div></div></div>';
       }
       if (moonPlay) { moonPlay = false; playMoon(moonDelay); }
       return;
     }
     if (RV.step === 'step') {
-      var K2 = KINDS[e.kind], draft = RV.drafts[e.id] || '';
-      body.innerHTML = '<div class="rv-step" style="--c:' + K2.color + '">' +
+      var draft = RV.drafts[e.id] || '';
+      body.innerHTML = '<div class="rv-step">' +
         '<div class="rv-progress"><button type="button" class="icon-btn" id="rv-prev" aria-label="Back to tonight"><span class="msr">' + iconSvg('arrow_back') + '</span></button></div>' +
-        '<div class="rv-entry"><span class="rv-kind"><i aria-hidden="true"></i>' + esc(K2.label) + '</span><p>' + esc(e.text) + '</p></div>' +
+        '<div class="rv-entry"><span class="tn-kind">' + esc(KINDS[e.kind].label) + '</span><p>' + esc(e.text) + '</p></div>' +
         '<h2 class="rv-q" id="rv-q">' + esc(rqFor(e)) + '</h2>' +
-        '<label class="rv-field"><span class="sr-only">Your answer</span><textarea id="rv-text" rows="3" maxlength="4000" aria-labelledby="rv-q" placeholder="A sentence or two is plenty">' + esc(draft) + '</textarea></label>' +
-        '<div class="rv-actions"><button type="button" class="pill-btn rv-next" id="rv-next"' + (draft.trim() ? '' : ' disabled') + '>Next</button></div></div>';
+        '<label class="rv-field"><span class="sr-only">Your answer</span><textarea id="rv-text" rows="3" maxlength="4000" aria-labelledby="rv-q" >' + esc(draft) + '</textarea></label>' +
+        '<div class="rv-actions"><button type="button" class="pill-btn" id="rv-next"' + (draft.trim() ? '' : ' disabled') + '>Next</button></div></div>';
       fitReviewText();
       return;
     }
@@ -3302,16 +3100,14 @@
       var hard = RV.last && isHard(RV.last.kind), more = tonightList(day).length;
       var first = hard && Object.keys(allCounts()).length && practiceStats().turned === 1;
       body.innerHTML = '<div class="rv-turned"><div class="tu-moon">' + moonHtml(litOf(c), 150) + '</div><p class="say">' + (hard ? capital(words(c.turned)) + (c.turned === 1 ? ' moment turned.' : ' moments turned.') : 'Kept in your log.') + '</p>' +
-        '<p class="say-sub">' + (first ? 'A hard moment you sit with counts as light. ' : '') + esc(balLine(c)) + '</p></div>' +
+        (first ? '<p class="say-sub">A hard moment you sit with turns to light.</p>' : '') + '<span class="sr-only">' + esc(balLine(c)) + '</span></div>' +
         '<div class="rv-foot two">' + (rev ? '<button type="button" class="pill-btn" id="rv-finish">Done</button>' : '<button type="button" class="pill-btn" id="rv-close">Close the day</button>') + (more ? '<button type="button" class="text-btn" id="rv-more">Sit with another</button>' : '') + '</div>';
       if (RV.spark) { var from = RV.spark; RV.spark = null; playTurn(from, RV.from, litOf(c)); }
       return;
     }
     // done: the day is closed, and its moon sits in the week
-    var sat = dayEntries(day).filter(function (x) { return reflMap()[x.id]; }).length;
-    body.innerHTML = '<div class="rv-closed">' + closedRow() + '<p class="say">Day closed.</p><p class="say-sub">' + esc(balLine(c)) + '</p>' +
-      '<p class="cl-note">' + (sat ? 'You sat with ' + (sat === 1 ? 'one moment' : words(sat) + ' moments') + '. ' + (sat === 1 ? 'Your answer is' : 'Your answers are') + ' in the log.' : 'No answers tonight, and that’s fine.') + '</p><p class="rv-night">Sleep well.</p></div>' +
-      '<div class="rv-foot two"><button type="button" class="pill-btn" id="rv-finish">Done</button><button type="button" class="text-btn" id="rv-tolog">See the log</button></div>';
+    body.innerHTML = '<div class="rv-closed">' + closedRow() + '<p class="say">Day closed.</p><span class="sr-only">' + esc(balLine(c)) + '</span><p class="rv-night">Sleep well.</p></div>' +
+      '<div class="rv-foot two"><button type="button" class="pill-btn" id="rv-finish">Done</button></div>';
     if (RV.fold) { RV.fold = false; foldDay(litOf(c)); }
   }
   // the last seven days as moons, only the closed ones lit
@@ -3339,7 +3135,7 @@
     move(mx, [{ opacity: 0, transform: 'scale(.86)' }, { opacity: 1, transform: 'none' }], { duration: 460 });
     turnMoon(mx, q0, q1, 1400, 820);
     move(mx, [{ transform: 'scale(1)' }, { transform: 'scale(1.07)', offset: 0.3 }, { transform: 'scale(1)' }], { duration: 1200, delay: 780, fill: 'none' });
-    rise(body.querySelector('.say'), 1150, 14); rise(body.querySelector('.say-sub'), 1290, 8);
+    rise(body.querySelector('.say'), 1150, 14); if (body.querySelector('.say-sub')) { rise(body.querySelector('.say-sub'), 1290, 8); }
     Array.prototype.forEach.call(body.querySelectorAll('.rv-foot > *'), function (el, i) { rise(el, 1450 + i * 90, 8); });
     moonUntil = performance.now() + 2300;
   }
@@ -3374,7 +3170,7 @@
     move(slot, [{ opacity: 0 }, { opacity: 0 }], { duration: END, fill: 'none' });
     Array.prototype.forEach.call(wrap.querySelectorAll('.lw-day'), function (d, i) { move(d, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay: T + i * 30 }); });
     move(fold.querySelector('b'), [{ opacity: 0, transform: 'scale(.2) rotate(-45deg)' }, { opacity: 1, transform: 'scale(1.5) rotate(0deg)', offset: 0.4 }, { opacity: 0, transform: 'scale(.5) rotate(30deg)' }], { duration: 620, delay: END - 60, fill: 'both' });
-    Array.prototype.forEach.call(wrap.querySelectorAll('.say, .say-sub, .cl-note, .rv-night'), function (el, i) { rise(el, END + 60 + i * 120, i ? 10 : 16); });
+    Array.prototype.forEach.call(wrap.querySelectorAll('.say, .rv-night'), function (el, i) { rise(el, END + 60 + i * 120, i ? 10 : 16); });
     Array.prototype.forEach.call(body.querySelectorAll('.rv-foot > *'), function (el, i) { rise(el, END + 480 + i * 80, 8); });
     if (home) { home.onfinish = function () { big.style.visibility = 'hidden'; setTimeout(function () { fold.remove(); }, 640); }; }
     moonUntil = performance.now() + END + 700;
@@ -3393,21 +3189,20 @@
     DB.reflections.forEach(function (r) { if (r.deleted_at) { return; } (nights[r.day] = nights[r.day] || { items: [] }).items.push(r); });
     keys = Object.keys(nights).sort().reverse();
     if (!keys.length) {
-      body.innerHTML = '<div class="log-top"><p class="say">No days closed yet.</p><p class="say-sub">Each day you close is kept here, with its moon and what you wrote.</p></div>';
+      body.innerHTML = '<div class="log-top"><p class="say">No days closed yet.</p></div>';
       return;
     }
     if (!logOpen) { logOpen = {}; logOpen[keys[0]] = true; }
-    var closed = keys.filter(function (k) { return nights[k].review; }), rev = reviewFor(dayKey(reviewDay())), all = allCounts();
+    var closed = keys.filter(function (k) { return nights[k].review; }), all = allCounts();
     var html = '<div class="log-top">' + closedRow(all) +
-      '<p class="say">' + capital(closed.length ? words(closed.length) : 'no') + (closed.length === 1 ? ' day closed.' : ' days closed.') + '</p><p class="say-sub">' + (rev ? stop('Today was closed at ' + esc(closedAt(rev))) : 'Today is still open.') + '</p></div><div class="lg">';
+      '<p class="say">' + capital(closed.length ? words(closed.length) : 'no') + (closed.length === 1 ? ' day closed.' : ' days closed.') + '</p></div><div class="lg">';
     keys.forEach(function (k) {
       var n = nights[k], day = keyDate(k), r = n.review, s = r && reviewSides(k, r, all), count = n.items.length, open = count && logOpen[k];
       n.items.sort(function (a, b) { return ms(a.at) - ms(b.at); });
       html += '<section class="lg-night' + (open ? ' open' : '') + '" aria-label="' + esc(nightName(day)) + '">' +
         '<button type="button" class="lg-head" data-night="' + k + '" aria-expanded="' + (open ? 'true' : 'false') + '"' + (count ? '' : ' disabled') + '>' +
           (r ? moonHtml(share01(s[0], s[1]), 38) : '<span class="lw-none"></span>') +
-          '<span class="lg-t"><b>' + esc(nightShort(day)) + '</b><span>' + (r ? 'Closed at ' + esc(closedAt(r)) : 'Not closed') + (count ? ', ' + (count === 1 ? 'one answer' : words(count) + ' answers') : '') + '</span></span>' +
-          (r ? '<span class="lg-n" aria-label="' + s[0] + ' light, ' + s[1] + ' past">' + s[0] + ' to ' + s[1] + '</span>' : '') +
+          '<span class="lg-t"><b>' + esc(nightShort(day)) + '</b>' + (count ? '<span>' + (count === 1 ? 'One answer' : capital(words(count)) + ' answers') + '</span>' : '') + '</span>' +
         '</button>';
       if (open) {
         html += '<div class="lg-body">' + n.items.map(function (x) {
@@ -3471,23 +3266,18 @@
     renderReview(); toTop();
     var st = $('rv-body').querySelector('.rv-step'), en = st.querySelector('.rv-entry');
     if (y0) { move(en, [{ transform: 'translateY(' + (y0 - en.querySelector('p').getBoundingClientRect().top).toFixed(0) + 'px)' }, { transform: 'none' }], { duration: 520 }); }
-    ['.rv-progress', '.rv-q', '.rv-field', '.rv-actions'].forEach(function (s, i) { rise(st.querySelector(s), 160 + i * 70, 12); });
+    ['.rv-progress', '.rv-q', '.rv-field', '.rv-actions'].forEach(function (s) { rise(st.querySelector(s), 160, 10); });
     var t = $('rv-text'); if (t) { setTimeout(function () { try { t.focus({ preventScroll: true }); } catch (err) {} }, reduceMotion ? 0 : 80); }
   }
-  // Show me another: the next moment in line slides in, and the words above it follow
+  // Another: the next moment in line
   function another() {
-    var list = tonightList(RV.day), i = 0, box = $('rv-body').querySelector('.tn'), card = $('rv-card');
+    var list = tonightList(RV.day), i = 0, card = $('rv-card');
     list.forEach(function (x, j) { if (x.id === RV.id) { i = j; } });
-    var e = list[(i + 1) % list.length], was = rvEntry();
+    var e = list[(i + 1) % list.length];
     if (!e || !card) { renderReview(); return; }
     RV.id = e.id;
-    var P = pickParts(e, list, dayCounts(RV.day), reviewFor(dayKey(RV.day))), say = box.querySelector('.say'), sub = box.querySelector('.say-sub');
-    box.style.setProperty('--c', KINDS[e.kind].color);
-    if (say.textContent !== P.say) { say.textContent = P.say; rise(say, 60, 12); }
-    if (sub.textContent !== P.sub) { sub.textContent = P.sub; rise(sub, 120, 8); }
-    card.innerHTML = P.card;
-    move(card, [{ opacity: 0, transform: 'translateX(44px)' }, { opacity: 1, transform: 'none' }], { duration: 420 });
-    return was;
+    card.innerHTML = cardHtml(e);
+    move(card, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease' });
   }
   function answered() {
     var e = rvEntry(), t = $('rv-text'), text = t ? String(t.value || '').trim() : '';
@@ -3496,7 +3286,7 @@
     if (!saveReflection(e, text)) { return; }
     delete RV.drafts[e.id];
     try { t.blur(); } catch (err) {}
-    RV.last = e; RV.from = q0; RV.spark = { x: r.left + r.width / 2, y: r.top + 16, c: KINDS[e.kind].color };
+    RV.last = e; RV.from = q0; RV.spark = { x: r.left + r.width / 2, y: r.top + 16, c: '#F6D58A' };
     RV.step = 'turned'; saveRV();
     renderReview(); toTop();
   }
@@ -3543,10 +3333,10 @@
       var top = layers[layers.length - 1]; if (top && top.rv) { popLayer(); }
       renderReview(); risePick(0); toTop();
     }
-    else if (id === 'rv-finish' || id === 'rv-tolog') {
+    else if (id === 'rv-finish') {
       var up = layers[layers.length - 1]; if (id === 'rv-finish' && up && up.rv) { popLayer(); }
       RV.step = 'pick'; RV.id = null; RV.drafts = {}; moonUntil = 0;
-      RV.tab = id === 'rv-tolog' ? 'log' : 'tonight';
+      RV.tab = 'tonight';
       if (RV.tab === 'log') { rvStep(function () { RV.tab = 'tonight'; renderReview(); toTop(); }, 'tonight'); }
       renderReview(); toTop();
     }
@@ -3840,12 +3630,6 @@
   }
   // The eclipse at the top of Settings and Account, with the diamond-ring flare it opens on
   $('s-ecl').innerHTML = $('acct-ecl').innerHTML = ECL_SVG('', '100%');
-  function flareIn(box, delay) {
-    var q = function (x) { return box.querySelector(x); };
-    move(q('.c-body'), [{ transform: 'scale(.8)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, delay: delay });
-    move(q('.c-flare'), [{ opacity: 0, transform: 'scale(0) rotate(-40deg)' }, { opacity: 1, transform: 'scale(1.7) rotate(0deg)', offset: 0.45 }, { opacity: 1, transform: 'scale(1) rotate(0deg)' }], { duration: 900, delay: delay + 320 });
-    move(q('.c-sun'), [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: delay + 320 });
-  }
   var confirmRun = null;
   function confirmSheet(o) {
     $('c-title').textContent = o.title; $('c-text').textContent = o.text; $('c-ok').textContent = o.ok;
@@ -3881,6 +3665,7 @@
     var userId = SYNC.user.id, chain = Promise.resolve();
     $('s-wipe').disabled = true;
     toast('Deleting your journal from the cloud…');
+    chain = chain.then(function () { return sb.from('community_posts').delete().not('id', 'is', null).then(function (res) { if (res.error) { throw res.error; } DB.sent = {}; CM.rows = []; CM.loaded = false; }); });
     ['sits', 'reflections', 'reviews', 'mind_entries', 'moments'].forEach(function (t) {
       chain = chain.then(function () { return sb.from(t).delete().eq('user_id', userId).then(function (res) { if (res.error) { throw res.error; } }); });
     });
@@ -3895,7 +3680,7 @@
     if (!SYNC.user) { return; }
     confirmSheet({
       title: 'Delete your journal from the cloud?',
-      text: 'Every moment, reflection and sit backed up to ' + (SYNC.user.email || 'your account') + ' is erased from Still’s server, including moments the first Still app saved there. The copy on this phone stays exactly as it is. This can’t be undone, so save a copy first if you want one.',
+      text: 'Every moment, reflection and sit backed up to ' + (SYNC.user.email || 'your account') + ' is erased from Still’s server, along with anything you sent to everyone and moments the first Still app saved there. The copy on this phone stays exactly as it is. This can’t be undone, so save a copy first if you want one.',
       ok: 'Delete from the cloud',
       run: wipeCloud
     });
@@ -3962,6 +3747,161 @@
       toast(n ? 'Brought back ' + plural(n, 'moment') + '.' : 'Everything in that file is already here.');
     }).catch(function () { toast('That file is not a Still copy.'); });
   });
+  /* ---------- Everyone: the community (version 33) ---------- */
+  // Gratitudes people chose to send, newest first, without names. The other side of Gratitude (Mine | Everyone). Sending is a choice for
+  // one gratitude at a time: the people button beside Save on Write (it goes back to off after every save), or the one in the bubble when
+  // you hold a gratitude. A post is a copy in `community_posts` under the moment's own id, so the journal itself is never opened up and
+  // this phone knows which ones are yours (`DB.sent`). The rules that matter are the server's (migration create_community).
+  var CM = { rows: [], next: true, busy: false, err: '', on: false, timer: 0, loaded: false }, CM_MAX = 280, CM_PAGE = 40, CM_OK = 'still2-community-ok', CM_HID = 'still2-reported', cmHid = {};
+  try { (JSON.parse(localStorage.getItem(CM_HID) || '[]') || []).forEach(function (id) { cmHid[id] = 1; }); } catch (e) {}
+  // for quiet days, clearly marked as Still's own
+  var IDEAS = ['A hot shower.', 'Someone laughing at your joke.', 'The first sip of coffee.', 'A green light when you were late.', 'Clean sheets.', 'A song you forgot you loved.', 'The bus being on time.', 'Someone who texts back.', 'Leftovers.', 'The quiet before everyone wakes up.'];
+  function sentMap() { return DB.sent || (DB.sent = {}); }
+  function isSent(id) { return !!sentMap()[id]; }
+  // id -> the words that went out
+  function markSent(id, text) { if (text) { sentMap()[id] = text; } else { delete sentMap()[id]; } persist(); }
+  // what everyone sees follows your journal: a gratitude you deleted comes down, one you reworded is sent again with the new words.
+  // Runs after an edit, a delete and every backup, so one that missed its chance (no connection) is caught later
+  var tending = false;
+  function tendSent() {
+    if (tending || DEMO || !sb || !SYNC.user || !DB.sent) { return; }
+    var id = Object.keys(DB.sent).filter(function (k) { var m = findEntry('moments', k); return !m || m.deleted_at || m.text !== DB.sent[k]; })[0];
+    if (!id) { return; }
+    tending = true;
+    takeDown(id).then(function (ok) {
+      var m = findEntry('moments', id);
+      return !ok ? false : m && !m.deleted_at ? sendOne(m, true).then(function () { return true; }) : true;
+    }).then(function (ok) { tending = false; if (ok) { tendSent(); } });
+  }
+  function isMine(id) { return isSent(id) || DB.moments.some(function (m) { return m.id === id; }); }
+  // '' when a gratitude can be sent; otherwise says why not
+  function cannotSend() {
+    if (DEMO) { toast('Turn off demo mode first.'); return true; }
+    if (LOCAL) { toast('Your journal is set to stay on this phone. You can change that in Settings.'); return true; }
+    if (!sb || !SYNC.user) { toast('Sign in to send one to everyone.', { label: 'Sign in', run: function () { openSheet('sheet-account'); } }); return true; }
+    return false;
+  }
+  // the first time, say plainly what it means
+  function firstSend(run) {
+    var ok = false;
+    try { ok = localStorage.getItem(CM_OK) === '1'; } catch (e) {}
+    if (ok) { run(); return; }
+    confirmSheet({ title: 'Send this one to everyone?', text: 'Anyone using Still can read it for 30 days. Your name isn’t on it, so leave out anything that gives you away. You can take it down any time.', ok: 'Send it', run: function () { try { localStorage.setItem(CM_OK, '1'); } catch (e) {} run(); } });
+  }
+  function paintSend() {
+    var can = wKind === 'gratitude', b = $('w-send');
+    if (!can) { CM.on = false; }
+    b.classList.toggle('gone', !can); b.disabled = !can;
+    b.setAttribute('aria-pressed', String(CM.on));
+    $('w-note').textContent = CM.on ? 'Everyone will see this one, without your name.' : '';
+    var label = wKind === 'own' ? 'See Still Plus' : CM.on ? 'Save and send' : 'Save';
+    $('w-save').textContent = label; $('w-listen-save').textContent = label;
+  }
+  // keep the keyboard where it is while you switch it
+  $('w-send').addEventListener('mousedown', function (e) { e.preventDefault(); });
+  $('w-send').addEventListener('click', function () {
+    if (CM.on) { CM.on = false; paintSend(); return; }
+    if (cannotSend()) { return; }
+    firstSend(function () { CM.on = true; paintSend(); });
+  });
+  function sendErr(err) {
+    var c = String(err && err.code || '');
+    return c === '22023' ? 'Links, emails and phone numbers can’t go to everyone.' : c === '54000' ? 'That’s plenty for one day. Try again tomorrow.' : c === '23514' ? 'That one’s too long for everyone.' : 'It didn’t reach everyone. Hold it in Gratitude to try again.';
+  }
+  function sendOne(m, quiet) {
+    if (m.text.length > CM_MAX) { toast('That one’s too long for everyone. Keep it under ' + CM_MAX + ' letters.'); return Promise.resolve(false); }
+    var words = m.text;
+    return sb.from('community_posts').insert({ id: m.id, text: words }).then(function (res) {
+      if (res.error && res.error.code !== '23505') { toast(sendErr(res.error)); return false; }
+      markSent(m.id, words); CM.loaded = false;
+      setTimeout(tendSent, 0);
+      if (!quiet) { toast('Sent to everyone.'); }
+      return true;
+    }).catch(function (e) { toast(sendErr(e)); return false; });
+  }
+  function takeDown(id, say) {
+    if (!sb || !SYNC.user) { return Promise.resolve(false); }
+    return sb.from('community_posts').delete().eq('id', id).then(function (res) {
+      if (res.error) { if (say) { toast('It couldn’t be taken down just now. Try again in a moment.'); } return false; }
+      markSent(id, ''); CM.rows = CM.rows.filter(function (r) { return r.id !== id; });
+      if (say) { toast('Taken down.'); }
+      if (current === 'gratitude' && gTab === 'all') { renderFeed(); }
+      return true;
+    }).catch(function () { if (say) { toast('It couldn’t be taken down just now. Try again in a moment.'); } return false; });
+  }
+  // newer: look for ones sent since; older: the next page down
+  function loadFeed(older) {
+    if (DEMO || !sb || !SYNC.user || CM.busy || older && !CM.next) { return Promise.resolve(); }
+    CM.busy = true;
+    var q = sb.from('community_posts').select('id,text,created_at').order('created_at', { ascending: false }).limit(CM_PAGE), last = CM.rows[CM.rows.length - 1];
+    if (older && last) { q = q.lt('created_at', last.created_at); }
+    return q.then(function (res) {
+      if (res.error) { throw res.error; }
+      var got = res.data || [], had = {}, fresh = 0;
+      CM.rows.forEach(function (r) { had[r.id] = 1; });
+      if (older) { CM.rows = CM.rows.concat(got.filter(function (r) { return !had[r.id]; })); CM.next = got.length === CM_PAGE; }
+      else {
+        // the newest page replaces the top of the list, so anything taken down goes too
+        var end = got.length === CM_PAGE ? ms(got[got.length - 1].created_at) : -1;
+        if (!CM.loaded) { CM.next = got.length === CM_PAGE; }
+        got.forEach(function (r) { if (!had[r.id]) { r.fresh = CM.loaded; fresh++; } });
+        CM.rows = got.concat(CM.rows.filter(function (r) { return ms(r.created_at) < end; }));
+      }
+      CM.err = ''; CM.busy = false; CM.loaded = true;
+      if (current === 'gratitude' && gTab === 'all') { renderFeed(); }
+    }).catch(function () { CM.busy = false; CM.err = 'No connection right now.'; if (current === 'gratitude' && gTab === 'all') { renderFeed(); } });
+  }
+  // while Everyone is on the screen it keeps rolling: it looks for new ones every 20 seconds
+  function feedWatch() {
+    clearInterval(CM.timer); CM.timer = 0;
+    if (current !== 'gratitude' || gTab !== 'all') { return; }
+    loadFeed();
+    CM.timer = setInterval(function () { if (document.visibilityState === 'visible' && !navOpen && !document.querySelector('.sheet.open')) { loadFeed(); } }, 20000);
+  }
+  function renderFeed() {
+    var box = $('g-feed'), rows = CM.rows.filter(function (r) { return !cmHid[r.id]; }), html = '';
+    if (!sb || !SYNC.user) { html += '<div class="empty"><p>Sign in to see what everyone’s grateful for.</p><button type="button" class="pill-btn" id="fd-in">Sign in</button></div>'; }
+    else if (CM.err && !rows.length) { html += '<div class="empty"><p>' + esc(CM.err) + '</p></div>'; }
+    rows.forEach(function (r) {
+      var mine = isMine(r.id);
+      html += '<article class="fd-row' + (r.fresh ? ' fresh' : '') + '"><p>' + esc(r.text) + '</p><span class="fd-meta">' + (mine ? 'You, ' : '') + esc(ago(new Date(r.created_at))) + '</span><button type="button" class="icon-btn fd-more" data-id="' + esc(r.id) + '" data-mine="' + (mine ? 1 : 0) + '" aria-label="' + (mine ? 'Take this down' : 'Report this') + '"><span class="msr">' + iconSvg('more_horiz') + '</span></button></article>';
+    });
+    if ((CM.loaded || !SYNC.user || DEMO || CM.err) && rows.length < 10) { html += '<h2 class="fd-h">Ideas from Still</h2>' + IDEAS.map(function (t) { return '<article class="fd-row idea"><p>' + esc(t) + '</p></article>'; }).join(''); }
+    // nothing new: only the times move on, so a tap or your place in the list is never lost
+    var sig = [SYNC.user ? SYNC.user.id : '', CM.loaded, CM.err].concat(rows.map(function (r) { return r.id + (isMine(r.id) ? '*' : ''); })).join();
+    if (box.getAttribute('data-sig') === sig) { Array.prototype.forEach.call(box.querySelectorAll('.fd-meta'), function (el, i) { el.textContent = (isMine(rows[i].id) ? 'You, ' : '') + ago(new Date(rows[i].created_at)); }); return; }
+    // new ones came in above while you read further down: stay where you are
+    var keep = box.scrollTop > 60 ? Array.prototype.filter.call(box.querySelectorAll('.fd-more'), function (el) { return el.offsetParent && el.parentNode.offsetTop >= box.scrollTop; })[0] : null, kid = keep && keep.getAttribute('data-id'), at = keep && keep.parentNode.offsetTop - box.scrollTop;
+    box.setAttribute('data-sig', sig);
+    box.innerHTML = html;
+    if (kid) { var now = box.querySelector('.fd-more[data-id="' + kid + '"]'); if (now) { box.scrollTop = now.parentNode.offsetTop - at; } }
+    Array.prototype.forEach.call(box.querySelectorAll('.fd-row.fresh'), function (el) { move(el, [{ opacity: 0, transform: 'translateY(-10px)' }, { opacity: 1, transform: 'none' }], { duration: 520 }); });
+    CM.rows.forEach(function (r) { r.fresh = false; });
+  }
+  $('g-feed').addEventListener('scroll', function () { var f = $('g-feed'); if (CM.next && !CM.busy && f.scrollHeight - f.scrollTop - f.clientHeight < 600) { loadFeed(true); } }, { passive: true });
+  $('g-feed').addEventListener('click', function (e) {
+    if (e.target.closest('#fd-in')) { paintAccount(); openSheet('sheet-account'); return; }
+    var b = e.target.closest('.fd-more'), id = b && b.getAttribute('data-id');
+    if (!b) { return; }
+    if (b.getAttribute('data-mine') === '1') { confirmSheet({ title: 'Take this one down?', text: 'It stays in your own journal.', ok: 'Take it down', run: function () { takeDown(id, true); } }); return; }
+    confirmSheet({ title: 'Report this one?', text: 'It leaves your list now. If someone else reports it too, it comes down for everyone.', ok: 'Report it', run: function () {
+      cmHid[id] = 1;
+      try { localStorage.setItem(CM_HID, JSON.stringify(Object.keys(cmHid).slice(-300))); } catch (err) {}
+      renderFeed(); toast('Thanks. It’s gone from your list.');
+      sb.from('community_reports').insert({ post_id: id }).then(function () {}, function () {});
+    } });
+  });
+  // in the bubble you get by holding a gratitude: send it, or take it down
+  function paintEditSend(m, isMind) { var b = $('edit-send'), on = !isMind && isSent(m.id); b.hidden = isMind; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', on ? 'Take it down from everyone' : 'Send to everyone'); }
+  $('edit-send').addEventListener('click', function () {
+    var m = editing && findEntry(editing.table, editing.id);
+    if (!m) { return; }
+    if (isSent(m.id)) { closeSheet('sheet-edit'); takeDown(m.id, true); return; }
+    if (cannotSend()) { return; }
+    closeSheet('sheet-edit');
+    setTimeout(function () { firstSend(function () { sendOne(m); }); }, 60);
+  });
+
   /* ---------- Search (version 32) ---------- */
   // Everything you have written, and your answers in Reflections, by any words in them, the kind, or the day ("fear", "coffee
   // november"). Every word has to match. Tapping a result opens that moment on its own line. Opened from Gratitude and Master your Mind.
@@ -4200,7 +4140,6 @@
     if (id !== current && current === 'affirm') { afLeave(); }
     if (id !== 'write') { endCele(true); }
     if (id === 'review' && id !== current) { moonPlay = true; moonDelay = app.classList.contains('via-orb') ? 760 : 120; }
-    if (id === 'settings') { var sAt = app.classList.contains('via-orb') ? 620 : 80; flareIn($('s-ecl'), sAt); rise($('s-say'), sAt + 340, 14); rise($('s-say-sub'), sAt + 460, 8); }
     if (id === 'affirm') { afLoad().then(function () { if (current === 'affirm' && AF.state === 'idle') { afRender(); afUnfold(app.classList.contains('via-orb') ? 560 : 60); } }); }
     if (id === 'patterns') { patAnim = true; patDelay = app.classList.contains('via-orb') ? 700 : 80; }
     current = id;
@@ -4209,7 +4148,8 @@
     renderCurrent();
     paintOrbLabels();
     if (id === 'write') { placeKindWheel(); fitWrite(); }
-    if (id === 'gratitude' || id === 'mind') { var inAt = app.classList.contains('via-orb') ? 760 : 80; if (id === 'gratitude') { playSky(Math.max(0, inAt - 240)); } else { playKinds(inAt - 60); } (id === 'gratitude' ? gTL : mTL).intro(inAt + 160); }
+    app.setAttribute('data-page', id);
+    feedWatch();
   }
   // Moving between screens from a button inside a screen
   function go(id) {
@@ -4222,12 +4162,12 @@
   /* ---------- the eclipse and its moons ---------- */
   var PAGES = [
     { id: 'write', name: 'Write', icon: 'edit' },
-    { id: 'gratitude', name: 'Gratitude', icon: 'auto_awesome' },
+    { id: 'gratitude', name: 'Gratitude', icon: 'sunny' },
     { id: 'mind', name: 'Master your Mind', icon: 'psychology' },
     { id: 'review', name: 'Reflections', icon: 'bedtime' },
     { id: 'meditate', name: 'Meditate', icon: 'self_improvement' },
     { id: 'affirm', name: 'Affirmations', icon: 'favorite' },
-    { id: 'patterns', name: 'Patterns', icon: 'insights' }
+    { id: 'patterns', name: 'Patterns', icon: 'bar_chart' }
   ];
   // Seven moons, evenly spaced, starting with Write at the top
   var ANGLES = PAGES.map(function (p, i) { return -90 + i * 360 / PAGES.length; });
@@ -4284,17 +4224,8 @@
     sunRace();
     maybeShoot();
   }
-  // The evening nudge (version 27): from the close-the-day time, the close-today button rises like a moonrise, its moon
-  // turns in, and a warm glow breathes under it while the eclipse is open (the breathing is CSS, .close-glow).
-  function playNudge() {
-    var c = $('nav-close'), g = $('nav-close-glow');
-    g.hidden = c.hidden;
-    if (c.hidden || !canMove(c)) { return; }
-    move(c, [{ opacity: 0, transform: 'translateY(34px)' }, { opacity: 1, transform: 'none' }], { duration: 760, delay: 900, easing: 'cubic-bezier(.2, .8, .2, 1)' });
-    setTimeout(function () { lapOnce(c); }, 1500);
-    move(c.querySelector('.moonx'), [{ transform: 'rotate(-60deg) scale(.6)' }, { transform: 'rotate(8deg) scale(1.15)', offset: 0.6 }, { transform: 'none' }], { duration: 900, delay: 1050 });
-    move(g, [{ opacity: 0, transform: 'translateY(30px) scale(.6)' }, { opacity: 0.85, transform: 'none' }], { duration: 900, delay: 900, easing: 'ease-out' });
-  }
+  // From the close-the-day time the button is there with the moons, and that is all (version 33: it used to rise, turn and glow)
+  function playNudge() { $('nav-close-glow').hidden = $('nav-close').hidden; }
   // A shooting star (version 27): about one open in five, a shooting star streaks across the sky behind the moons.
   // Version 28: they also cross the night sky behind Write, Gratitude, Master your Mind, Reflections, Meditate (not
   // during a sit) and Patterns at a random moment every 20 to 70 seconds, never while you type, while a sheet, the voice
@@ -4376,23 +4307,6 @@
     show(id);
     shutNav();
     settle(id);
-    if (r) { arriveFrom(id, r); }
-  }
-  function arriveFrom(id, r) {
-    var page = $('page-' + id);
-    if (!page || !canMove(page)) { return; }
-    var head = page.querySelector('.pagehead .title') || page.querySelector('.topbar .when');
-    if (head) {
-      var h = head.getBoundingClientRect();
-      var dx = r.left + r.width / 2 - (h.left + h.width / 2), dy = r.top + r.height / 2 - (h.top + h.height / 2);
-      move(head, [{ opacity: 0, transform: 'translate(' + dx.toFixed(0) + 'px,' + dy.toFixed(0) + 'px) scale(.42)' }, { opacity: 1, transform: 'translate(' + (dx * 0.5).toFixed(0) + 'px,' + (dy * 0.5).toFixed(0) + 'px) scale(.71)', offset: 0.3 }, { opacity: 1, transform: 'none' }], { duration: 760, delay: 330 });
-    }
-    var main = page.querySelector('.pill-btn');
-    if (main && !main.disabled) { setTimeout(function () { lapOnce(main); }, 1200); }
-    Array.prototype.forEach.call(page.children, function (el, i) {
-      if (el.classList.contains('pagehead') || el.classList.contains('topbar') || el.classList.contains('scroller') || el.classList.contains('listen') || el.classList.contains('w-wash') || el.classList.contains('m-wash') || el.classList.contains('patterns') || el.classList.contains('spill') || el.classList.contains('m-glow') || el.classList.contains('w-today') || el.classList.contains('stage') || el.classList.contains('kstars') || el.classList.contains('review')) { return; }
-      rise(el, 720 + i * 50, 18);
-    });
   }
   ecl.addEventListener('click', function () { if (navOpen) { closeNav(); } else { openNav(); } });
   orbsEl.addEventListener('click', function (e) {
@@ -4421,14 +4335,11 @@
   // each moon lights up and swells a little as it passes; then it carries on at its usual pace.
   var race = null;
   function sunRace() { if (!reduceMotion) { race = { t0: performance.now() + 520, dur: 1400, prev: [], passed: [] }; } }
-  // A backup that carried something new has landed (version 32): light runs once round the small eclipse's rim, quickly, and its
-  // star flashes. It stays quiet while you type and while anything covers the eclipse.
+  // A backup that carried something new has landed: the small eclipse glows a little brighter for a moment. It stays quiet while
+  // you type and while anything covers it.
   function backedUp() {
-    if (reduceMotion || navOpen || race || !skyCalm()) { return; }
-    race = { t0: performance.now() + 200, dur: 620, prev: [], passed: [], small: true };
-    var svg = ecl.querySelector('.ecl-small');
-    move(svg, [{ transform: 'scale(1.5)' }, { transform: 'scale(1.68)', offset: 0.35 }, { transform: 'scale(1.5)' }], { duration: 520, delay: 780, fill: 'none' });
-    Array.prototype.forEach.call(svg.querySelectorAll('.e-spark'), function (g) { move(g, [{ transform: 'scale(1)' }, { transform: 'scale(1.9)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 560, delay: 760, fill: 'none' }); });
+    if (reduceMotion || navOpen || !skyCalm()) { return; }
+    move(ecl.querySelector('.ecl-small'), [{ transform: 'scale(1.5)' }, { transform: 'scale(1.62)', offset: 0.4 }, { transform: 'scale(1.5)' }], { duration: 900, easing: 'ease-in-out', fill: 'none' });
   }
   function easeIO(p) { return p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; }
   function passMoons() {
@@ -4442,13 +4353,13 @@
     }
   }
   function frame(t) {
-    if (!reduceMotion && (race || t - lastT > 33)) {
-      rot = (rot + (lastT ? (t - lastT) : 0) / 1000 * 18) % 360;
+    if (!reduceMotion && navOpen && (race || t - lastT > 33)) {
+      rot = (rot + Math.min(100, lastT ? t - lastT : 0) / 1000 * 18) % 360;
       lastT = t;
       var extra = 0, racing = false;
       if (race) {
         var p = (t - race.t0) / race.dur;
-        if (p >= 1 || !navOpen && !race.small) { race = null; } else if (p > 0) { extra = 360 * easeIO(p); racing = true; }
+        if (p >= 1 || !navOpen) { race = null; } else if (p > 0) { extra = 360 * easeIO(p); racing = true; }
       }
       sunRot = (rot + extra) % 360;
       var tr = 'rotate(' + sunRot.toFixed(2) + ' 150 150)';
@@ -4478,8 +4389,8 @@
   openRV();
   show('write');
   requestAnimationFrame(frame);
-  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); fitWrite(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } if (current === 'review') { paintTabs(); } }); }
-  window.addEventListener('resize', function () { if (current === 'review') { ulTab = null; paintTabs(); } });
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { layout(); fitWrite(); if (current === 'gratitude') { gTL.measure(); } if (current === 'mind') { mTL.measure(); } if (current === 'review') { paintTabs(); } if (current === 'gratitude') { paintGTab(); } }); }
+  window.addEventListener('resize', function () { if (current === 'review') { paintTabs(); } if (current === 'gratitude') { paintGTab(); } });
   // Opened from a reminder: go to Write (unless something is open mid-edit).
   // A check-in reminder's link says which kind and question it asked (?k=judging&q=0); Write opens on it.
   function reminderAsk(search) {

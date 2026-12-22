@@ -19,13 +19,16 @@
     [[0.3, 0.22], [0.17, 0.48], [0.07, 0.85]].forEach(function (sp) { out += '<path d="' + arc(C, C, 62.9, a - sp[0], a + sp[0]) + '" fill="none" stroke="#FF6E57" stroke-width="' + (bold ? 7 : 1.6) + '" stroke-linecap="round" opacity="' + sp[1] + '"/>'; });
     return out;
   }
-  // the small eclipse in the corner (version 30): the smooth gold eclipse of the celebration screens, with a clean rim and
-  // its star on the edge. The two gradients live in index.html (.defs), shared with the celebrations.
+  // the small eclipse in the corner (version 33): a smooth gold ring with one bright bead of light on its edge, the way a real
+  // eclipse shows its "diamond ring". No rays and no turning. The two gradients live in index.html (.defs).
+  // ring: a thin line all round that swells towards the bead (a bright disc set a little off centre behind the dark one)
+  function ring(d, w) { return '<circle cx="' + f2(C + d * Math.cos(SUN)) + '" cy="' + f2(C + d * Math.sin(SUN)) + '" r="' + (64 + w) + '" fill="#FFF1CC"/><circle cx="150" cy="150" r="64" fill="#050409" stroke="#F6DDA0" stroke-width="' + w + '"/>'; }
+  function bead(id) { return '<circle r="58" fill="url(#' + id + ')" opacity=".5"/><circle r="30" fill="url(#' + id + ')"/>'; }
   function small() {
-    var bx = f2(C + 64 * Math.cos(SUN)), by = f2(C + 64 * Math.sin(SUN)), g = function (r, w) { return 'M0-' + r + 'L' + w + '-' + w + ' ' + r + ' 0 ' + w + ' ' + w + ' 0 ' + r + '-' + w + ' ' + w + '-' + r + ' 0-' + w + '-' + w + 'Z'; };
+    var bx = f2(C + 64 * Math.cos(SUN)), by = f2(C + 64 * Math.sin(SUN));
     return '<svg class="ecl-small" viewBox="0 0 300 300" aria-hidden="true" focusable="false"><circle cx="150" cy="150" r="110" fill="url(#c-corona)"/>' +
-      '<circle cx="150" cy="150" r="64" fill="#050409" stroke="#FFE9B3" stroke-width="3.6"/>' +
-      '<g class="e-rot"><g transform="translate(' + bx + ' ' + by + ')"><g class="e-spark"><circle r="34" fill="url(#c-spark)"/><path d="' + g(45, 4.2) + '" fill="#FFF8E6"/><circle r="5.6" fill="#FFFEF8"/></g></g></g></svg>';
+      ring(3.4, 2.2) +
+      '<g transform="translate(' + bx + ' ' + by + ')">' + bead('c-spark') + '</g></svg>';
   }
   // the large eclipse: light that fades smoothly outward, the way a corona photographs
   function big() {
@@ -64,59 +67,19 @@
       '<circle cx="150" cy="150" r="62.8" fill="#050409"/>' +
       '<g class="e-rot">' + sunGroup(1, false) + '</g></svg>';
   }
-  // the opening eclipse (loading screen, about 126px): the big eclipse's corona, drawn bolder so its rays read at that size.
-  // Built as three stacked layers so every bit of motion is a plain CSS transform or opacity change, which the phone's
-  // graphics chip runs smoothly even while the app is still loading: two still layers of rays (the second fades in and
-  // out for a gentle shimmer) and one layer with the sun, the lit edge of the rim and the dark disc, which turns as a whole.
-  // Its own ids (b-) so it never clashes with the open eclipse while both are on the page.
+  // the opening eclipse (loading screen, about 126px; version 33): the same smooth gold eclipse as everywhere else. Three stacked
+  // layers, so all of its motion is CSS opacity and transform on whole layers, which the phone's graphics chip runs smoothly while
+  // the app loads: the glow, the ring with its dark disc, and the bead of light, which brightens once and stays.
+  // Its own ids (b-) because it is drawn before the app's shared gradients exist.
   function boot() {
-    var r = rng(23), defs = '';
-    defs += '<radialGradient id="b-fade" gradientUnits="userSpaceOnUse" cx="150" cy="150" r="150">' +
-      '<stop offset="0.41" stop-color="#FFF3DC" stop-opacity="1"/><stop offset="0.46" stop-color="#FFF1D6" stop-opacity=".9"/><stop offset="0.55" stop-color="#FFEFD0" stop-opacity=".5"/>' +
-      '<stop offset="0.7" stop-color="#FFEBC8" stop-opacity=".2"/><stop offset="0.86" stop-color="#FFE8C2" stop-opacity=".06"/><stop offset="1" stop-color="#FFE8C2" stop-opacity="0"/></radialGradient>';
-    defs += '<radialGradient id="b-inner" gradientUnits="userSpaceOnUse" cx="150" cy="150" r="84">' +
-      '<stop offset="0.72" stop-color="#FFF4E0" stop-opacity="0"/><stop offset="0.76" stop-color="#FFF4E0" stop-opacity=".6"/><stop offset="0.84" stop-color="#FFF1D6" stop-opacity=".2"/><stop offset="1" stop-color="#FFF1D6" stop-opacity="0"/></radialGradient>';
-    defs += '<radialGradient id="b-bead" gradientUnits="userSpaceOnUse" cx="' + f2(C + 63.4 * Math.cos(SUN)) + '" cy="' + f2(C + 63.4 * Math.sin(SUN)) + '" r="34">' +
-      '<stop offset="0" stop-color="#FFFFFF"/><stop offset=".22" stop-color="#FFF6DE" stop-opacity=".8"/><stop offset=".55" stop-color="#F6D58A" stop-opacity=".2"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>';
-    defs += '<filter id="b-soft" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="3"/></filter>';
-    // still layer: the inner glow and soft streamers
-    var glow = '<circle cx="150" cy="150" r="84" fill="url(#b-inner)"/>', pet = '';
-    [[EQ, 76, 0.28], [EQ + Math.PI, 72, 0.26], [EQ + 0.55, 50, 0.17], [EQ - 0.6, 54, 0.16], [EQ + Math.PI + 0.62, 48, 0.16], [EQ + Math.PI - 0.5, 56, 0.18], [EQ + Math.PI / 2, 26, 0.12], [EQ - Math.PI / 2, 24, 0.12]].forEach(function (p) {
-      var a = p[0], L = p[1], hw = p[2], bend = (r() - 0.5) * 0.18, r0 = 63;
-      var tx = C + (r0 + L) * Math.cos(a + bend), ty = C + (r0 + L) * Math.sin(a + bend);
-      var c1 = r0 + L * 0.45;
-      pet += '<path d="M' + f2(C + r0 * Math.cos(a - hw)) + ' ' + f2(C + r0 * Math.sin(a - hw)) +
-        ' Q' + f2(C + c1 * Math.cos(a - hw * 0.7 + bend * 0.5)) + ' ' + f2(C + c1 * Math.sin(a - hw * 0.7 + bend * 0.5)) + ' ' + f2(tx) + ' ' + f2(ty) +
-        ' Q' + f2(C + c1 * Math.cos(a + hw * 0.7 + bend * 0.5)) + ' ' + f2(C + c1 * Math.sin(a + hw * 0.7 + bend * 0.5)) + ' ' + f2(C + r0 * Math.cos(a + hw)) + ' ' + f2(C + r0 * Math.sin(a + hw)) +
-        'Z" fill="url(#b-fade)" fill-opacity="' + f2(0.36 + r() * 0.16) + '"/>';
-    });
-    glow += '<g filter="url(#b-soft)">' + pet + '</g>';
-    // rays all the way round, longest along the sun's equator; split into two sets that sit between each other
-    var raysA = '', raysB = '';
-    for (var i = 0; i < 180; i++) {
-      var a = (i / 180) * Math.PI * 2 + (r() - 0.5) * 0.05, eq = Math.pow(Math.abs(Math.cos(a - EQ)), 2.2);
-      var L = 9 + Math.pow(r(), 1.7) * 20 + eq * (8 + Math.pow(r(), 1.3) * 50), r0 = 63.4, cv = (r() - 0.5) * 0.06 + Math.sin(2 * (a - EQ)) * 0.05;
-      var ex = C + (r0 + L) * Math.cos(a + cv), ey = C + (r0 + L) * Math.sin(a + cv), mx = C + (r0 + L * 0.5) * Math.cos(a + cv * 0.35), my = C + (r0 + L * 0.5) * Math.sin(a + cv * 0.35);
-      var ray = '<path d="M' + f2(C + r0 * Math.cos(a)) + ' ' + f2(C + r0 * Math.sin(a)) + ' Q' + f2(mx) + ' ' + f2(my) + ' ' + f2(ex) + ' ' + f2(ey) +
-        '" fill="none" stroke="url(#b-fade)" stroke-width="' + f2(1 + r() * 1.1 + eq * 0.5) + '" stroke-opacity="' + f2(0.42 + r() * 0.4) + '" stroke-linecap="round"/>';
-      if (i % 2) { raysB += ray; } else { raysA += ray; }
-    }
-    // the turning layer: the rim, its lit edge, the dark disc (the round parts look the same however they turn) and the sun
-    var bx = C + 63.4 * Math.cos(SUN), by = C + 63.4 * Math.sin(SUN);
-    var turn = '<circle cx="150" cy="150" r="64.4" fill="none" stroke="#FFF6E6" stroke-width="2.6" opacity=".92"/>' +
-      '<path d="' + arc(C, C, 63.6, SUN - 0.9, SUN + 0.9) + '" fill="none" stroke="#FFF8EA" stroke-width="4.4" stroke-linecap="round" opacity=".82"/>';
-    [[0.3, 0.22], [0.17, 0.48], [0.07, 0.85]].forEach(function (sp) { turn += '<path d="' + arc(C, C, 62.9, SUN - sp[0], SUN + sp[0]) + '" fill="none" stroke="#FF6E57" stroke-width="3.2" stroke-linecap="round" opacity="' + sp[1] + '"/>'; });
-    turn += '<circle cx="150" cy="150" r="62.6" fill="#050409"/><circle cx="' + f2(bx) + '" cy="' + f2(by) + '" r="34" fill="url(#b-bead)"/>';
-    [0, 45, 90, 135].forEach(function (q, i) {
-      var qa = (q + 225) * Math.PI / 180, l = i % 2 ? 14 : 30;
-      turn += '<line x1="' + f2(bx - l * Math.cos(qa)) + '" y1="' + f2(by - l * Math.sin(qa)) + '" x2="' + f2(bx + l * Math.cos(qa)) + '" y2="' + f2(by + l * Math.sin(qa)) + '" stroke="#FFFBF0" stroke-width="' + (i % 2 ? 1.6 : 2.4) + '" stroke-linecap="round" opacity=".92"/>';
-    });
-    turn += '<circle cx="' + f2(bx) + '" cy="' + f2(by) + '" r="6.5" fill="#FFFEF8"/>';
+    var bx = f2(C + 64 * Math.cos(SUN)), by = f2(C + 64 * Math.sin(SUN));
+    var defs = '<radialGradient id="b-cor"><stop offset=".55" stop-color="#FFF4D6" stop-opacity=".9"/><stop offset=".63" stop-color="#F6D58A" stop-opacity=".38"/><stop offset=".8" stop-color="#EEC56C" stop-opacity=".09"/><stop offset="1" stop-color="#EEC56C" stop-opacity="0"/></radialGradient>' +
+      '<radialGradient id="b-spark"><stop offset="0" stop-color="#FFFEF8"/><stop offset=".12" stop-color="#FFFEF8"/><stop offset=".22" stop-color="#FFF1CC" stop-opacity=".78"/><stop offset=".42" stop-color="#F6D58A" stop-opacity=".3"/><stop offset=".7" stop-color="#F6D58A" stop-opacity=".08"/><stop offset="1" stop-color="#F6D58A" stop-opacity="0"/></radialGradient>';
     var svg = function (cls, body) { return '<svg class="' + cls + '" viewBox="0 0 300 300" aria-hidden="true" focusable="false">' + body + '</svg>'; };
     return '<div class="ecl-boot" aria-hidden="true">' +
-      svg('b-still', '<defs>' + defs + '</defs>' + glow + raysA) +
-      svg('b-shim', raysB) +
-      '<div class="b-turn">' + svg('b-sun', turn) + '</div></div>';
+      svg('b-glow', '<defs>' + defs + '</defs><circle cx="150" cy="150" r="110" fill="url(#b-cor)"/>') +
+      svg('b-ring', ring(3.2, 1.9)) +
+      svg('b-bead', '<g transform="translate(' + bx + ' ' + by + ')">' + bead('b-spark') + '</g>') + '</div>';
   }
   window.STILL_ECLIPSE = { small: small, big: big, boot: boot };
 })();
