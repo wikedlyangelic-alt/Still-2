@@ -1,6 +1,6 @@
 // Still 2: keeps the app working offline. Your entries live in the phone's storage and in Supabase, not in this cache.
-const CACHE = 'still2-v33';
-const V = '?v=33';
+const CACHE = 'still2-v34';
+const V = '?v=34';
 // Fonts never change, so they keep a cache of their own that survives updates.
 const FONTS = 'still2-fonts';
 // The page asks for every script and style with the version on the end, so a phone can never mix old and new files.

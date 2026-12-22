@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 33; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 34; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -1060,9 +1060,10 @@
   Timeline.prototype.update = function () {
     // The light starts on the first entry's star when the screen opens, then glides down to its resting place
     // (42% down the screen) over the first stretch of scrolling. A list too short to scroll is lit all the way.
-    var top = this.scroll.scrollTop, H = this.scroll.clientHeight, nodes = this.nodes, label = '';
-    var cruise = H * 0.42, start = Math.min(cruise, this.start || this.first);
-    var ramp = Math.min(240, Math.max(0, this.scroll.scrollHeight - H) * 0.6), t = ramp < 1 ? 1 : Math.min(1, top / ramp);
+    // `top` is measured from the line itself: Gratitude has your sky above it in the same scroller
+    var off = this.tl.offsetTop, top = this.scroll.scrollTop - off, H = this.scroll.clientHeight, nodes = this.nodes, label = '';
+    var cruise = H * 0.42, start = Math.min(H * 0.8, (this.start || this.first) + off);
+    var ramp = Math.min(240, Math.max(0, this.scroll.scrollHeight - H) * 0.6), t = ramp < 1 ? 1 : Math.min(1, this.scroll.scrollTop / ramp);
     var litY = top + start + (cruise - start) * t * t * (3 - 2 * t);
     var litD = '', hx = 36, hy = this.first, shy = false;
     for (var i = 0; i < nodes.length; i++) {
@@ -1647,6 +1648,7 @@
     paintGTab();
     if (gTab === 'all') { renderFeed(); return; }
     var groups = groupByDay(live(DB.moments));
+    paintSkyTop();
     if (!groups.length) {
       gTL.render('<div class="empty"><p>Your gratitudes will gather here.</p><button type="button" class="pill-btn" data-go="write">Write your first one</button></div>');
       return;
@@ -3963,7 +3965,7 @@
   // Go to one moment on its own line: its day is opened, it comes to the middle and its star flashes
   function openMoment(table, id) {
     var m = findEntry(table, id), page = table === 'moments' ? 'gratitude' : 'mind';
-    closeSheet('sheet-search');
+    closeSheet('sheet-search'); closeSheet('sheet-sky');
     if (!m || m.deleted_at) { return; }
     if (page === 'mind') { mFilter = 'all'; mOpen[keyOf(m.at)] = true; } else { gOpen[keyOf(m.at)] = true; }
     if (current !== page) { show(page); settle(page); }
@@ -3979,6 +3981,87 @@
     move(dot, [{ transform: 'scale(1)' }, { transform: 'scale(2.6)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 760, delay: 460, fill: 'none' });
     move(dot, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'scale(1.7)', offset: 0.35 }, { opacity: 0, transform: 'scale(2.6)' }], { duration: 860, delay: 460, pseudoElement: '::after', fill: 'none' });
   }
+
+  /* ---------- Your sky (version 34) ---------- */
+  // Every gratitude is one star. They sit in a sunflower spiral, so the gaps are always even: the first one you wrote is in the middle
+  // and each new one lands on the outside. A small one tops Gratitude; tapping it grows it to fill the screen, where tapping any star
+  // (or sliding a finger over them) brings back what you wrote. Today's are the bright ones.
+  var SK = { list: [], c: 0, half: 0, at: -1, seen: [] }, GOLDEN = Math.PI * (3 - Math.sqrt(5));
+  function skyList() { return live(DB.moments).slice().sort(function (x, y) { return ms(x.at) - ms(y.at); }); }
+  function skySpot(i, c) { var r = c * Math.sqrt(i + 0.5), t = i * GOLDEN; return [r * Math.cos(t), r * Math.sin(t)]; }
+  // how far apart the stars sit: up to `most`, closer once there are too many to fit
+  function skyGap(n, half, most) { return Math.min(most, half / Math.sqrt(Math.max(1, n))); }
+  function drawSky(cv, size, list, most) {
+    var d = Math.min(3, window.devicePixelRatio || 1), half = size / 2, c = skyGap(list.length, half - 7, most), g = cv.getContext('2d'), today = todayStart().getTime();
+    cv.width = cv.height = Math.round(size * d); cv.style.width = cv.style.height = size + 'px';
+    g.setTransform(d, 0, 0, d, half * d, half * d);
+    var R = Math.max(0.7, Math.min(1.8, c * 0.15));
+    list.forEach(function (m, i) {
+      var p = skySpot(i, c), now = dayOf(new Date(m.at)).getTime() === today;
+      if (now) {
+        var glow = Math.max(5, Math.min(12, c * 1.1)), k = g.createRadialGradient(p[0], p[1], 0, p[0], p[1], glow);
+        k.addColorStop(0, 'rgba(246,213,138,.6)'); k.addColorStop(0.4, 'rgba(246,213,138,.17)'); k.addColorStop(1, 'rgba(246,213,138,0)');
+        g.globalAlpha = 1; g.fillStyle = k; g.beginPath(); g.arc(p[0], p[1], glow, 0, 7); g.fill();
+      }
+      g.globalAlpha = now ? 1 : 0.62 + (i * 7 % 10) * 0.03; g.fillStyle = now ? '#FFFDF4' : '#F5E2B0';
+      g.beginPath(); g.arc(p[0], p[1], now ? R * 1.35 : R, 0, 7); g.fill();
+    });
+    return c;
+  }
+  function paintSkyTop() {
+    var list = skyList(), b = $('g-sky');
+    b.hidden = !list.length;
+    if (!list.length) { return; }
+    b.setAttribute('aria-label', 'Your sky, ' + times1(list.length) + '. Open it.');
+    drawSky($('g-sky-c'), 116, list, 7);
+  }
+  function times1(n) { return n === 1 ? 'one gratitude' : n.toLocaleString('en-US') + ' gratitudes'; }
+  function openSky() {
+    SK.list = skyList(); SK.at = -1; SK.seen = [];
+    if (!SK.list.length) { return; }
+    var from = $('g-sky-c').getBoundingClientRect(), size = Math.round(Math.min(app.clientWidth - 40, 400, app.clientHeight * 0.52));
+    SK.half = size / 2; SK.c = drawSky($('sk-c'), size, SK.list, 15);
+    $('sk-field').style.width = $('sk-field').style.height = size + 'px';
+    $('sheet-sky').classList.remove('picked');
+    $('sk-text').textContent = ''; $('sk-when').textContent = '';
+    $('sk-hint').textContent = SK.list.length === 1 ? 'Your first star. Tap it.' : 'Tap any star.';
+    openSheet('sheet-sky');
+    var to = $('sk-field').getBoundingClientRect();
+    if (from.width && gTab === 'mine') { move($('sk-field'), [{ transform: 'translate(' + (from.left + from.width / 2 - to.left - to.width / 2).toFixed(1) + 'px,' + (from.top + from.height / 2 - to.top - to.height / 2).toFixed(1) + 'px) scale(' + (from.width / to.width).toFixed(3) + ')' }, { transform: 'none' }], { duration: 620 }); }
+  }
+  function pickStar(i) {
+    if (i < 0 || i === SK.at || !SK.list[i]) { return; }
+    var m = SK.list[i], p = skySpot(i, SK.c), on = $('sk-on'), d = new Date(m.at), day = dayOf(d);
+    SK.at = i; SK.seen.push(i);
+    $('sheet-sky').classList.add('picked');
+    on.style.left = (SK.half + p[0]).toFixed(1) + 'px'; on.style.top = (SK.half + p[1]).toFixed(1) + 'px';
+    move(on, [{ opacity: 0, transform: 'scale(.4)' }, { opacity: 1, transform: 'none' }], { duration: 260 });
+    $('sk-text').textContent = m.text; $('sk-text').classList.toggle('long', m.text.length > 110);
+    $('sk-when').textContent = MONTHS[day.getMonth()] + ' ' + day.getDate() + (day.getFullYear() !== new Date().getFullYear() ? ', ' + day.getFullYear() : '');
+    move($('sk-words'), [{ opacity: 0 }, { opacity: 1 }], { duration: 300 });
+  }
+  // the star nearest your finger, so a tap never misses
+  function starNear(e) {
+    var r = $('sk-field').getBoundingClientRect(), x = e.clientX - r.left - SK.half, y = e.clientY - r.top - SK.half, best = -1, bd = 1e9;
+    for (var i = 0; i < SK.list.length; i++) { var p = skySpot(i, SK.c), q = (p[0] - x) * (p[0] - x) + (p[1] - y) * (p[1] - y); if (q < bd) { bd = q; best = i; } }
+    return best;
+  }
+  // a star you haven't seen since the sky opened, until you have seen them all
+  function anotherStar() {
+    if (SK.seen.length >= SK.list.length) { SK.seen = [SK.at]; }
+    var left = SK.list.map(function (m, i) { return i; }).filter(function (i) { return SK.seen.indexOf(i) < 0; });
+    pickStar(left[Math.floor(Math.random() * left.length)]);
+  }
+  $('g-sky').addEventListener('click', openSky);
+  (function () {
+    var f = $('sk-field'), down = false;
+    f.addEventListener('pointerdown', function (e) { down = true; try { f.setPointerCapture(e.pointerId); } catch (err) {} pickStar(starNear(e)); });
+    f.addEventListener('pointermove', function (e) { if (down) { pickStar(starNear(e)); } });
+    ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (t) { f.addEventListener(t, function () { down = false; }); });
+    f.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); anotherStar(); } });
+  })();
+  $('sk-another').addEventListener('click', anotherStar);
+  $('sk-day').addEventListener('click', function () { var m = SK.list[SK.at]; if (m) { gTab = 'mine'; openMoment('moments', m.id); } });
 
   /* ---------- Lock (version 32) ---------- */
   // Still opens with your fingerprint (or face, or the phone's screen lock) when this is on: WebAuthn, checked by the phone itself.

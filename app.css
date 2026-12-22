@@ -238,6 +238,27 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visib
 .m-say { position: relative; z-index: 1; margin: 14px 28px 0; font: 400 19px/1.35 var(--serif); color: var(--light); text-wrap: balance; }
 .m-say:empty { display: none; }
 
+/* your sky (version 34): one star per gratitude. Small on top of Gratitude, and a screen of its own */
+.g-sky { display: block; width: 148px; height: 148px; margin: 12px auto -6px; padding: 0; border: none; border-radius: 50%; background: radial-gradient(circle closest-side, rgba(246, 213, 138, .09), rgba(246, 213, 138, .03) 60%, transparent); cursor: pointer; }
+.g-sky canvas { display: block; margin: 0 auto; }
+#sheet-sky .sheet-body { align-items: center; transform: none; opacity: 0; transition: opacity 300ms ease, visibility 0s linear 300ms; }
+#sheet-sky.open .sheet-body { opacity: 1; transition: opacity 300ms ease, visibility 0s; }
+#sheet-sky .pagehead { align-self: stretch; }
+.sk-field { flex: none; margin-top: 10px; border-radius: 50%; background: radial-gradient(circle closest-side, rgba(246, 213, 138, .07), rgba(246, 213, 138, .02) 62%, transparent); cursor: pointer; touch-action: none; outline: none; }
+.sk-field:focus-visible { box-shadow: 0 0 0 2px var(--primary); }
+.sk-field canvas { display: block; transition: opacity 300ms ease; }
+.picked .sk-field canvas { opacity: .5; }
+.sk-on { position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: radial-gradient(circle closest-side, #FFFEF8 0 9%, rgba(255, 246, 222, .85) 14%, rgba(248, 220, 152, .4) 30%, rgba(246, 213, 138, .12) 58%, transparent); pointer-events: none; visibility: hidden; }
+.picked .sk-on { visibility: visible; }
+.sk-hint { margin: 26px 0 0; font: 400 19px/1.4 var(--serif); color: var(--on-2); }
+.picked .sk-hint { display: none; }
+.sk-words { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; margin-top: 24px; text-align: center; }
+.sk-text { margin: 0; max-width: 30ch; font: 400 24px/1.34 var(--serif); color: var(--light); text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.sk-text.long { font-size: 19px; line-height: 1.42; }
+.sk-when { margin: 8px 0 0; font-size: 13px; line-height: 20px; color: var(--muted); }
+.sk-acts { flex: none; display: flex; justify-content: center; gap: 8px; visibility: hidden; }
+.picked .sk-acts { visibility: visible; }
+
 /* everyone: a rolling list of gratitudes people sent (version 33) */
 .feed { position: relative; z-index: 1; flex: 1; min-height: 0; margin-top: 6px; padding: 18px 16px calc(var(--bottom) + 130px) 28px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 170px), transparent calc(100% - 70px)); mask-image: linear-gradient(to bottom, transparent 0, #000 20px, #000 calc(100% - 170px), transparent calc(100% - 70px)); }
 .feed::-webkit-scrollbar { display: none; }

@@ -13,8 +13,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="preload" as="image" href="moon.webp?v=33">
-<link rel="stylesheet" href="app.css?v=33">
+<link rel="preload" as="image" href="moon.webp?v=34">
+<link rel="stylesheet" href="app.css?v=34">
 <style>
 /* Opening eclipse (version 33). The dark screen paints first, then the same smooth gold eclipse as inside the app (STILL_ECLIPSE.boot())
    comes up, and its bead of light brightens once. Nothing turns. Only opacity and transform move, each on its own layer, so the phone's
@@ -58,7 +58,7 @@
   if (hand) { document.getElementById('boot').classList.add('hand'); }
 })();
 </script>
-<script src="eclipse.js?v=33"></script>
+<script src="eclipse.js?v=34"></script>
 <script>(function () {
   var b = document.getElementById('boot'), stage = b && b.querySelector('.b-stage');
   if (!stage || !window.STILL_ECLIPSE) { return; }
@@ -120,7 +120,7 @@
         <button type="button" class="chip" data-gtab="all" aria-pressed="false">Everyone</button>
         <span class="rv-uline" id="g-uline" aria-hidden="true"></span>
       </div>
-      <div class="scroller" id="g-scroll"><div class="tl" id="g-tl"></div></div>
+      <div class="scroller" id="g-scroll"><button type="button" class="g-sky" id="g-sky" hidden><canvas id="g-sky-c" aria-hidden="true"></canvas></button><div class="tl" id="g-tl"></div></div>
       <div class="feed" id="g-feed" hidden></div>
     </section>
 
@@ -416,6 +416,17 @@
     </div>
   </div>
 
+  <div class="sheet full" id="sheet-sky" aria-hidden="true">
+    <div class="scrim" data-close></div>
+    <div class="sheet-body" role="dialog" aria-modal="true" aria-labelledby="sk-title">
+      <header class="pagehead"><h2 class="title" id="sk-title">Your sky</h2><button type="button" class="icon-btn" data-close aria-label="Close"><span class="msr">close</span></button></header>
+      <div class="sk-field" id="sk-field" tabindex="0" role="button" aria-label="Bring one back"><canvas id="sk-c" aria-hidden="true"></canvas><i class="sk-on" id="sk-on" aria-hidden="true"></i></div>
+      <p class="sk-hint" id="sk-hint"></p>
+      <div class="sk-words" id="sk-words" role="status"><p class="sk-text" id="sk-text"></p><p class="sk-when" id="sk-when"></p></div>
+      <div class="sk-acts"><button type="button" class="text-btn" id="sk-another">Another</button><button type="button" class="text-btn" id="sk-day">See that day</button></div>
+    </div>
+  </div>
+
   <div class="sheet" id="sheet-exit" aria-hidden="true">
     <div class="scrim"></div>
     <div class="sheet-body" role="alertdialog" aria-modal="true" aria-labelledby="x-title" aria-describedby="x-text">
@@ -440,8 +451,8 @@
   </div>
   <button type="button" class="text-btn" id="lk-alt" hidden>Get a code by email</button>
 </div>
-<script src="icons.js?v=33"></script>
-<script src="vendor/supabase.js?v=33"></script>
-<script src="app.js?v=33"></script>
+<script src="icons.js?v=34"></script>
+<script src="vendor/supabase.js?v=34"></script>
+<script src="app.js?v=34"></script>
 </body>
 </html>
