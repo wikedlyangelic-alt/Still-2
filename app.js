@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 34; // keep in step with sw.js and the ?v= in index.html
+  var VERSION = 35; // keep in step with sw.js and the ?v= in index.html
   var SUPA = { url: 'https://icovzdxbbvbdbhcvdbrv.supabase.co', key: 'sb_publishable_rGazt0U4ycF564bSIBcBew_gO9RfORw' };
   var $ = function (id) { return document.getElementById(id); };
   var app = $('app');
@@ -3093,7 +3093,7 @@
         '<div class="rv-progress"><button type="button" class="icon-btn" id="rv-prev" aria-label="Back to tonight"><span class="msr">' + iconSvg('arrow_back') + '</span></button></div>' +
         '<div class="rv-entry"><span class="tn-kind">' + esc(KINDS[e.kind].label) + '</span><p>' + esc(e.text) + '</p></div>' +
         '<h2 class="rv-q" id="rv-q">' + esc(rqFor(e)) + '</h2>' +
-        '<label class="rv-field"><span class="sr-only">Your answer</span><textarea id="rv-text" rows="3" maxlength="4000" aria-labelledby="rv-q" >' + esc(draft) + '</textarea></label>' +
+        '<label class="rv-field"><span class="sr-only">Your answer</span><textarea id="rv-text" rows="3" maxlength="4000" aria-labelledby="rv-q" placeholder="Write your answer here">' + esc(draft) + '</textarea></label>' +
         '<div class="rv-actions"><button type="button" class="pill-btn" id="rv-next"' + (draft.trim() ? '' : ' disabled') + '>Next</button></div></div>';
       fitReviewText();
       return;
@@ -3117,9 +3117,11 @@
     var today = reviewDay(), W = [];
     all = all || allCounts();
     for (var i = 6; i >= 0; i--) { var d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i); W.push({ date: d, key: dayKey(d), today: !i }); }
-    return weekRow(W, function (x) { var r = reviewFor(x.key); return r ? reviewSides(x.key, r, all) : null; }, 36, 'This week: ' + W.map(function (x) { var r = reviewFor(x.key), s = r && reviewSides(x.key, r, all); return WEEKDAYS[x.date.getDay()] + (s ? ' closed, ' + s[0] + ' to ' + s[1] : ' not closed'); }).join('; '));
+    return weekRow(W, function (x) { return daySides(x.key, all); }, 36, 'This week: ' + W.map(function (x) { var s = daySides(x.key, all); return WEEKDAYS[x.date.getDay()] + (s ? ' ' + s[0] + ' to ' + s[1] : ' nothing logged'); }).join('; '));
   }
   // a closed day's light and shadow: counted from its moments when they are on this phone, else from what was saved with it
+  // any day's, closed or not: from its moments, else from what was saved when it was closed; null for a day with nothing on it
+  function daySides(key, all) { var r = all[key] ? null : reviewFor(key); return all[key] ? [lightOf(all[key]), all[key].past] : r ? reviewSides(key, r, all) : null; }
   function reviewSides(key, r, all) { var c = all[key]; return c ? [lightOf(c), c.past] : [(r.future || 0) + ((r.counts || {}).turned || 0), r.past || 0]; }
   // A hard moment turns to light (version 32): your answer lifts off the line as a spark, flies into the moon, and the shadow
   // pulls back as far as that one moment is worth.
@@ -3184,26 +3186,30 @@
   // The Log (version 25): a week of small moons on top, then one tidy row per night (its moon, the night, when it was
   // closed, how many answers and the two numbers). Tap a night to open its answers: each shows the moment in one quiet
   // line, the question small, and your answer. The newest night starts open.
-  var logOpen = null;
+  var logOpen = null, logShown = 30;
   function renderLog() {
     var body = $('rv-body'), nights = {}, keys;
     DB.reviews.forEach(function (r) { if (r.deleted_at) { return; } var n = nights[r.day] = nights[r.day] || { items: [] }; if (!n.review || ms(r.updated_at) > ms(n.review.updated_at)) { n.review = r; } });
     DB.reflections.forEach(function (r) { if (r.deleted_at) { return; } (nights[r.day] = nights[r.day] || { items: [] }).items.push(r); });
+    // every day you wrote on is here, closed or not (version 35); closing is the evening's own ritual, not what makes a day count
+    var all = allCounts();
+    Object.keys(all).forEach(function (k) { nights[k] = nights[k] || { items: [] }; });
     keys = Object.keys(nights).sort().reverse();
     if (!keys.length) {
-      body.innerHTML = '<div class="log-top"><p class="say">No days closed yet.</p></div>';
+      body.innerHTML = '<div class="log-top"><p class="say">No days yet.</p></div>';
       return;
     }
-    if (!logOpen) { logOpen = {}; logOpen[keys[0]] = true; }
-    var closed = keys.filter(function (k) { return nights[k].review; }), all = allCounts();
+    if (!logOpen) { logOpen = {}; var first = keys.filter(function (k) { return nights[k].items.length; })[0]; if (first) { logOpen[first] = true; } }
+    var total = keys.length, more = total > logShown;
+    keys = keys.slice(0, logShown);
     var html = '<div class="log-top">' + closedRow(all) +
-      '<p class="say">' + capital(closed.length ? words(closed.length) : 'no') + (closed.length === 1 ? ' day closed.' : ' days closed.') + '</p></div><div class="lg">';
+      '<p class="say">' + capital(words(total)) + (total === 1 ? ' day logged.' : ' days logged.') + '</p></div><div class="lg">';
     keys.forEach(function (k) {
-      var n = nights[k], day = keyDate(k), r = n.review, s = r && reviewSides(k, r, all), count = n.items.length, open = count && logOpen[k];
+      var n = nights[k], day = keyDate(k), s = daySides(k, all), count = n.items.length, open = count && logOpen[k];
       n.items.sort(function (a, b) { return ms(a.at) - ms(b.at); });
       html += '<section class="lg-night' + (open ? ' open' : '') + '" aria-label="' + esc(nightName(day)) + '">' +
         '<button type="button" class="lg-head" data-night="' + k + '" aria-expanded="' + (open ? 'true' : 'false') + '"' + (count ? '' : ' disabled') + '>' +
-          (r ? moonHtml(share01(s[0], s[1]), 38) : '<span class="lw-none"></span>') +
+          (s ? moonHtml(share01(s[0], s[1]), 38) : '<span class="lw-none"></span>') +
           '<span class="lg-t"><b>' + esc(nightShort(day)) + '</b>' + (count ? '<span>' + (count === 1 ? 'One answer' : capital(words(count)) + ' answers') + '</span>' : '') + '</span>' +
         '</button>';
       if (open) {
@@ -3214,9 +3220,10 @@
       }
       html += '</section>';
     });
-    body.innerHTML = html + '</div>';
+    body.innerHTML = html + (more ? '<button type="button" class="text-btn lg-more" id="lg-more">Show earlier days</button>' : '') + '</div>';
   }
   $('rv-body').addEventListener('click', function (e) {
+    if (e.target.closest('#lg-more')) { var was = $('rv-body').scrollTop; logShown += 30; renderLog(); $('rv-body').scrollTop = was; return; }
     var h = e.target.closest('.lg-head[data-night]');
     if (!h || h.disabled) { return; }
     var k = h.getAttribute('data-night');
@@ -4435,9 +4442,13 @@
       move(moonEls[i], [{ transform: 'scale(1)' }, { transform: 'scale(1.14)', offset: 0.35 }, { transform: 'scale(1)' }], { duration: 600, fill: 'none' });
     }
   }
+  // The bead goes round the corner eclipse once every 20 seconds (version 35), on a layer of its own so the phone's graphics chip turns
+  // it. The big eclipse takes its angle from the same clock, so opening and closing it never makes the bead jump.
+  var spin = null;
+  if (!reduceMotion && window.CSS && CSS.supports && CSS.supports('rotate', '1deg')) { try { spin = ecl.querySelector('.ecl-turn').animate([{ rotate: '0deg' }, { rotate: '360deg' }], { duration: 20000, iterations: Infinity }); } catch (e) {} }
   function frame(t) {
     if (!reduceMotion && navOpen && (race || t - lastT > 33)) {
-      rot = (rot + Math.min(100, lastT ? t - lastT : 0) / 1000 * 18) % 360;
+      rot = spin && spin.currentTime != null ? (spin.currentTime / 1000 * 18) % 360 : (rot + Math.min(100, lastT ? t - lastT : 0) / 1000 * 18) % 360;
       lastT = t;
       var extra = 0, racing = false;
       if (race) {

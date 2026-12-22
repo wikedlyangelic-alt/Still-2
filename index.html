@@ -13,11 +13,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300..500;1,6..72,300..500&family=Roboto+Flex:opsz,wght@8..144,400..600&display=swap" rel="stylesheet">
-<link rel="preload" as="image" href="moon.webp?v=34">
-<link rel="stylesheet" href="app.css?v=34">
+<link rel="preload" as="image" href="moon.webp?v=35">
+<link rel="stylesheet" href="app.css?v=35">
 <style>
 /* Opening eclipse (version 33). The dark screen paints first, then the same smooth gold eclipse as inside the app (STILL_ECLIPSE.boot())
-   comes up, and its bead of light brightens once. Nothing turns. Only opacity and transform move, each on its own layer, so the phone's
+   comes up, with its bead of light going round once every 2 seconds. Only opacity and transform move, each on its own layer, so the phone's
    graphics chip keeps it smooth while the app loads. app.js fades it away.
    Hand-off (Android home-screen app, #boot.hand): Android first shows its own launch screen, the app icon cropped to a circle
    about 243px across at the middle of the whole screen. So the first frame here is that same picture (.b-hand, the middle of
@@ -38,6 +38,13 @@
 #boot .b-glow { opacity: .55; animation: bootGlow 1100ms ease-out 100ms forwards; will-change: opacity; }
 #boot .b-bead { opacity: 0; transform: scale(.6); transform-origin: 34.9% 34.9%; animation: bootBead 700ms cubic-bezier(.2, 0, 0, 1) 260ms forwards; will-change: transform, opacity; }
 #boot.hand .b-glow, #boot.hand .b-bead { animation: none; opacity: 1; transform: none; }
+#boot .b-turn { position: absolute; inset: 0; animation: bootSpin 2s linear infinite; will-change: transform; }
+/* after the hand-off the bead eases into motion (quadratic, reaching full speed at 72deg), then goes round steadily */
+#boot.hand .b-turn { animation: none; }
+#boot.hand.go .b-turn { animation: bootSpinIn 800ms cubic-bezier(.333, 0, .667, .333) 350ms forwards, bootSpinOn 2s linear 1150ms infinite; }
+@keyframes bootSpin { to { transform: rotate(360deg); } }
+@keyframes bootSpinIn { from { transform: rotate(0deg); } to { transform: rotate(72deg); } }
+@keyframes bootSpinOn { from { transform: rotate(72deg); } to { transform: rotate(432deg); } }
 @keyframes bootIn { to { opacity: 1; } }
 @keyframes bootGlow { to { opacity: 1; } }
 @keyframes bootBead { to { opacity: 1; transform: none; } }
@@ -58,7 +65,7 @@
   if (hand) { document.getElementById('boot').classList.add('hand'); }
 })();
 </script>
-<script src="eclipse.js?v=34"></script>
+<script src="eclipse.js?v=35"></script>
 <script>(function () {
   var b = document.getElementById('boot'), stage = b && b.querySelector('.b-stage');
   if (!stage || !window.STILL_ECLIPSE) { return; }
@@ -91,7 +98,7 @@
         <h1 class="display" id="w-ask">What are you grateful for?</h1>
         <label class="write-field">
           <span class="sr-only" id="w-text-label">Your moment</span>
-          <textarea id="w-text" rows="1" maxlength="4000"></textarea>
+          <textarea id="w-text" rows="1" maxlength="4000" placeholder="Write it here"></textarea>
         </label>
         <div class="write-actions">
           <button type="button" class="icon-btn" id="w-mic" aria-label="Say it instead"><span class="msr">mic</span></button>
@@ -451,8 +458,8 @@
   </div>
   <button type="button" class="text-btn" id="lk-alt" hidden>Get a code by email</button>
 </div>
-<script src="icons.js?v=34"></script>
-<script src="vendor/supabase.js?v=34"></script>
-<script src="app.js?v=34"></script>
+<script src="icons.js?v=35"></script>
+<script src="vendor/supabase.js?v=35"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>

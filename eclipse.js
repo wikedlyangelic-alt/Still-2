@@ -20,15 +20,16 @@
     return out;
   }
   // the small eclipse in the corner (version 33): a smooth gold ring with one bright bead of light on its edge, the way a real
-  // eclipse shows its "diamond ring". No rays and no turning. The two gradients live in index.html (.defs).
+  // eclipse shows its "diamond ring". No rays. Two layers: the glow stays put, and the ring with its bead (.ecl-turn) goes round
+  // (version 35: Andrew missed it when version 33 stopped it). The two gradients live in index.html (.defs).
   // ring: a thin line all round that swells towards the bead (a bright disc set a little off centre behind the dark one)
   function ring(d, w) { return '<circle cx="' + f2(C + d * Math.cos(SUN)) + '" cy="' + f2(C + d * Math.sin(SUN)) + '" r="' + (64 + w) + '" fill="#FFF1CC"/><circle cx="150" cy="150" r="64" fill="#050409" stroke="#F6DDA0" stroke-width="' + w + '"/>'; }
   function bead(id) { return '<circle r="58" fill="url(#' + id + ')" opacity=".5"/><circle r="30" fill="url(#' + id + ')"/>'; }
   function small() {
     var bx = f2(C + 64 * Math.cos(SUN)), by = f2(C + 64 * Math.sin(SUN));
-    return '<svg class="ecl-small" viewBox="0 0 300 300" aria-hidden="true" focusable="false"><circle cx="150" cy="150" r="110" fill="url(#c-corona)"/>' +
-      ring(3.4, 2.2) +
-      '<g transform="translate(' + bx + ' ' + by + ')">' + bead('c-spark') + '</g></svg>';
+    var svg = function (cls, body) { return '<svg' + cls + ' viewBox="0 0 300 300" aria-hidden="true" focusable="false">' + body + '</svg>'; };
+    return '<span class="ecl-small">' + svg('', '<circle cx="150" cy="150" r="110" fill="url(#c-corona)"/>') +
+      svg(' class="ecl-turn"', ring(3.4, 2.2) + '<g transform="translate(' + bx + ' ' + by + ')">' + bead('c-spark') + '</g>') + '</span>';
   }
   // the large eclipse: light that fades smoothly outward, the way a corona photographs
   function big() {
@@ -67,9 +68,9 @@
       '<circle cx="150" cy="150" r="62.8" fill="#050409"/>' +
       '<g class="e-rot">' + sunGroup(1, false) + '</g></svg>';
   }
-  // the opening eclipse (loading screen, about 126px; version 33): the same smooth gold eclipse as everywhere else. Three stacked
+  // the opening eclipse (loading screen, about 126px; version 33): the same smooth gold eclipse as everywhere else. Stacked
   // layers, so all of its motion is CSS opacity and transform on whole layers, which the phone's graphics chip runs smoothly while
-  // the app loads: the glow, the ring with its dark disc, and the bead of light, which brightens once and stays.
+  // the app loads: the glow, then the ring with its dark disc and the bead of light, which turn together (.b-turn, version 35).
   // Its own ids (b-) because it is drawn before the app's shared gradients exist.
   function boot() {
     var bx = f2(C + 64 * Math.cos(SUN)), by = f2(C + 64 * Math.sin(SUN));
@@ -78,8 +79,8 @@
     var svg = function (cls, body) { return '<svg class="' + cls + '" viewBox="0 0 300 300" aria-hidden="true" focusable="false">' + body + '</svg>'; };
     return '<div class="ecl-boot" aria-hidden="true">' +
       svg('b-glow', '<defs>' + defs + '</defs><circle cx="150" cy="150" r="110" fill="url(#b-cor)"/>') +
-      svg('b-ring', ring(3.2, 1.9)) +
-      svg('b-bead', '<g transform="translate(' + bx + ' ' + by + ')">' + bead('b-spark') + '</g>') + '</div>';
+      '<div class="b-turn">' + svg('b-ring', ring(3.2, 1.9)) +
+      svg('b-bead', '<g transform="translate(' + bx + ' ' + by + ')">' + bead('b-spark') + '</g>') + '</div></div>';
   }
   window.STILL_ECLIPSE = { small: small, big: big, boot: boot };
 })();
